@@ -1,0 +1,69 @@
+{
+  "name": "SKY130",
+  "description": "SkyWater 130nm CMOS technology stack example (edit Rsh/Rvia for your corner).",
+  "tech_match": ["sky130", "SKY130"],
+  "terminals": {
+    "term_a": [1000, 0],
+    "term_b": [1001, 0],
+    "attach_layer_a": null,
+    "attach_layer_b": null
+  },
+  "layers": {
+    "DIFF":  [65, 20],
+    "POLY":  [66, 20],
+    "NSDM":  [93, 44],
+    "PSDM":  [94, 20],
+    "LICON": [66, 44],
+    "LI1":   [67, 20],
+    "MCON":  [67, 44],
+    "MET1":  [68, 20],
+    "VIA":   [68, 44],
+    "MET2":  [69, 20],
+    "VIA2":  [69, 44],
+    "MET3":  [70, 20],
+    "VIA3":  [70, 44],
+    "MET4":  [71, 20],
+    "VIA4":  [71, 44],
+    "MET5":  [72, 20]
+  },
+  "label_layers": [
+    {"layer": [67, 5],  "conductor": "LI1"},
+    {"layer": [67, 16], "conductor": "LI1"},
+    {"layer": [68, 5],  "conductor": "MET1"},
+    {"layer": [68, 16], "conductor": "MET1"},
+    {"layer": [69, 5],  "conductor": "MET2"},
+    {"layer": [69, 16], "conductor": "MET2"},
+    {"layer": [70, 5],  "conductor": "MET3"},
+    {"layer": [70, 16], "conductor": "MET3"},
+    {"layer": [71, 5],  "conductor": "MET4"},
+    {"layer": [71, 16], "conductor": "MET4"},
+    {"layer": [72, 5],  "conductor": "MET5"},
+    {"layer": [72, 16], "conductor": "MET5"}
+  ],
+  "conductors": [
+    { "name": "N+ diff",      "plane": "SI",   "expr": "(DIFF & NSDM) - POLY", "rsh": 120.0,   "mesh_scale": 0.65 },
+    { "name": "P+ diff",      "plane": "SI",   "expr": "(DIFF & PSDM) - POLY", "rsh": 197.0,   "mesh_scale": 0.65 },
+    { "name": "NMOS channel", "plane": "SI",   "expr": "DIFF & POLY & NSDM",   "rsh": 12000.0, "is_channel": true, "channel_type": "nmos", "mesh_scale": 0.5 },
+    { "name": "PMOS channel", "plane": "SI",   "expr": "DIFF & POLY & PSDM",   "rsh": 28000.0, "is_channel": true, "channel_type": "pmos", "mesh_scale": 0.5 },
+    { "name": "Poly",         "plane": "POLY", "expr": "POLY",                 "rsh": 48.2,    "mesh_scale": 1.0 },
+    { "name": "LI1",          "plane": "LI1",  "expr": "LI1",                  "rsh": 12.8,    "mesh_scale": 1.0 },
+    { "name": "MET1",         "plane": "M1",   "expr": "MET1",                 "rsh": 0.125,   "mesh_scale": 1.2 },
+    { "name": "MET2",         "plane": "M2",   "expr": "MET2",                 "rsh": 0.125,   "mesh_scale": 1.8 },
+    { "name": "MET3",         "plane": "M3",   "expr": "MET3",                 "rsh": 0.047,   "mesh_scale": 2.5 },
+    { "name": "MET4",         "plane": "M4",   "expr": "MET4",                 "rsh": 0.047,   "mesh_scale": 3.0 },
+    { "name": "MET5",         "plane": "M5",   "expr": "MET5",                 "rsh": 0.029,   "mesh_scale": 4.0 }
+  ],
+  "vias": [
+    { "name": "LICON (N+)",   "layer": "LICON", "bottom": ["N+ diff"], "top": ["LI1"],  "r_via": 185.0, "nominal_area": 0.0289 },
+    { "name": "LICON (P+)",   "layer": "LICON", "bottom": ["P+ diff"], "top": ["LI1"],  "r_via": 585.0, "nominal_area": 0.0289 },
+    { "name": "LICON (Poly)", "layer": "LICON", "bottom": ["Poly"],    "top": ["LI1"],  "r_via": 152.0, "nominal_area": 0.0289 },
+    { "name": "MCON",         "layer": "MCON",  "bottom": ["LI1"],     "top": ["MET1"], "r_via": 9.3,   "nominal_area": 0.0289 },
+    { "name": "VIA",          "layer": "VIA",   "bottom": ["MET1"],    "top": ["MET2"], "r_via": 4.5,   "nominal_area": 0.0225 },
+    { "name": "VIA2",         "layer": "VIA2",  "bottom": ["MET2"],    "top": ["MET3"], "r_via": 3.4,   "nominal_area": 0.0400 },
+    { "name": "VIA3",         "layer": "VIA3",  "bottom": ["MET3"],    "top": ["MET4"], "r_via": 3.4,   "nominal_area": 0.0400 },
+    { "name": "VIA4",         "layer": "VIA4",  "bottom": ["MET4"],    "top": ["MET5"], "r_via": 0.38,  "nominal_area": 0.6400 }
+  ],
+  "terminal_priority": [
+    "MET5", "MET4", "MET3", "MET2", "MET1", "LI1", "Poly", "N+ diff", "P+ diff"
+  ]
+}

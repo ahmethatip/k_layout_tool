@@ -1,0 +1,142 @@
+"""
+Command-line entry point for series_r_fem.
+
+Supports both:
+  - KLayout batch mode:
+      klayout_app.exe -b -r series_r_extract.py -rd gds=layout.gds [-rd tech=...] [-rd pin_a=VDD -rd pin_b=OUT]
+  - Standalone Python:
+      python -m series_r_fem layout.gds [--tech tech.json] [--pin-a VDD --pin-b OUT] [--channel both|nmos|pmos|off] [--mesh 0.25] [--json out.json]
+"""
+
+import json
+import os
+import sys
+
+try:
+    import pya
+except ImportError:
+    import klayout.db as pya
+
+from .klayout_io import (
+    discover_tech_files,
+    extract_pin_labels,
+    load_tech_file,
+    make_point_probe_region,
+)
+from .solver import DEFAULT_MESH_SIZE, DEFAULT_TECH, extract
+
+
+def run_cli(argv=None, klayout_globals=None):
+    kg = klayout_globals or {}
+    gds_path = kg.get("gds")
+    tech_path = kg.get("tech")
+    mesh_sz = float(kg.get("mesh", DEFAULT_MESH_SIZE))
+    chan_mode = str(kg.get("channel", "off" if "no_channel" in kg else "both"))
+    cell_name = kg.get("cell")
+    pin_a_name = kg.get("pin_a")
+    pin_b_name = kg.get("pin_b")
+    probe_um = float(kg.get("probe", 0.30))
+    attach_a = kg.get("attach_a")
+    attach_b = kg.get("attach_b")
+    out_json = kg.get("json_out")
+    out_csv = kg.get("csv_out")
+
+    args = list(sys.argv[1:] if argv is None else argv)
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--tech" and i + 1 < len(args):
+            tech_path = args[i + 1]; i += 2
+        elif a == "--mesh" and i + 1 < len(args):
+            mesh_sz = float(args[i + 1]); i += 2
+        elif a == "--cell" and i + 1 < len(args):
+            cell_name = args[i + 1]; i += 2
+        elif a == "--channel" and i + 1 < len(args):
+            chan_mode = args[i + 1]; i += 2
+        elif a == "--no-channel":
+            chan_mode = "off"; i += 1
+        elif a == "--pin-a" and i + 1 < len(args):
+            pin_a_name = args[i + 1]; i += 2
+        elif a == "--pin-b" and i + 1 < len(args):
+            pin_b_name = args[i + 1]; i += 2
+        elif a == "--probe" and i + 1 < len(args):
+            probe_um = float(args[i + 1]); i += 2
+        elif a == "--attach-a" and i + 1 < len(args):
+            attach_a = args[i + 1]; i += 2
+        elif a == "--attach-b" and i + 1 < len(args):
+            attach_b = args[i + 1]; i += 2
+        elif a == "--json" and i + 1 < len(args):
+            out_json = args[i + 1]; i += 2
+        elif a == "--csv" and i + 1 < len(args):
+            out_csv = args[i + 1]; i += 2
+        elif not a.startswith("-") and gds_path is None:
+            gds_path = a; i += 1
+        else:
+            i += 1
+
+    if not gds_path:
+        print(
+            "Usage: python series_r_extract.py <layout.gds> [options]\n"
+            "Options:\n"
+            "  --tech <file.json>        Technology stack JSON (default: auto-discover or GF180MCU)\n"
+            "  --pin-a <LABEL>           Probe Terminal A at Text label (e.g. VDD)\n"
+            "  --pin-b <LABEL>           Probe Terminal B at Text label (e.g. OUT)\n"
+            "  --probe <um>              Point probe width for labels (default: 0.30)\n"
+            "  --attach-a <CONDUCTOR>    Force conductor layer for Terminal A\n"
+            "  --attach-b <CONDUCTOR>    Force conductor layer for Terminal B\n"
+            "  --channel <mode>          both | nmos | pmos | off (default: both)\n"
+            "  --mesh <um>               Base FEM edge size in um (default: 0.25)\n"
+            "  --cell <NAME>             Cell name (default: top cell)\n"
+            "  --json <out.json>         Write JSON report\n"
+            "  --csv <out.csv>           Write CSV report"
+        )
+        return 1
+
+    layout = pya.Layout()
+    layout.read(gds_path)
+    top = layout.cell(cell_name) if cell_name else layout.top_cell()
+    if top is None:
+        raise RuntimeError("Cell %r not found in %s." % (cell_name, gds_path))
+
+    if tech_path:
+        tech = load_tech_file(tech_path)
+    else:
+        found = discover_tech_files(gds_path)
+        tech = found[0][2] if found else DEFAULT_TECH
+
+    term_a_reg = None
+    term_b_reg = None
+    if pin_a_name or pin_b_name:
+        if not (pin_a_name and pin_b_name):
+            raise RuntimeError("Specify both --pin-a and --pin-b when probing by pin labels.")
+        pins = extract_pin_labels(layout, top, tech)
+        pa = next((p for p in pins if p.text == pin_a_name), None)
+        pb = next((p for p in pins if p.text == pin_b_name), None)
+        if pa is None or pb is None:
+            avail = sorted(set(p.text for p in pins))
+            raise RuntimeError("Pin %r or %r not found. Available labels: %s" % (pin_a_name, pin_b_name, avail))
+        term_a_reg = make_point_probe_region(pa.x_um, pa.y_um, probe_um, layout.dbu)
+        term_b_reg = make_point_probe_region(pb.x_um, pb.y_um, probe_um, layout.dbu)
+        attach_a = attach_a or pa.conductor
+        attach_b = attach_b or pb.conductor
+
+    res = extract(
+        layout, top,
+        tech=tech,
+        mesh_size=mesh_sz,
+        channel_mode=chan_mode,
+        term_a_region=term_a_reg,
+        term_b_region=term_b_reg,
+        attach_a=attach_a,
+        attach_b=attach_b,
+        log=print,
+    )
+    print(res.format_report())
+
+    if out_json:
+        with open(out_json, "w", encoding="utf-8") as f:
+            json.dump(res.to_dict(), f, indent=2)
+    if out_csv:
+        with open(out_csv, "w", encoding="utf-8") as f:
+            f.write(res.to_csv() + "\n")
+    return 0

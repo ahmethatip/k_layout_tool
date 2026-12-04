@@ -1,0 +1,214 @@
+{
+  "name": "GF180MCU",
+  "description": "GlobalFoundries 180nm MCU technology stack for 2.5D FEM series resistance extraction.",
+  "tech_match": ["gf180", "GF180", "C4M.GF180MCU"],
+  "terminals": {
+    "term_a": [1000, 0],
+    "term_b": [1001, 0],
+    "attach_layer_a": null,
+    "attach_layer_b": null
+  },
+  "layers": {
+    "COMP":     [22, 0],
+    "POLY":     [30, 0],
+    "PPLUS":    [31, 0],
+    "NPLUS":    [32, 0],
+    "SAB":      [49, 0],
+    "CONTACT":  [33, 0],
+    "Metal1":   [34, 0],
+    "Via1":     [35, 0],
+    "Metal2":   [36, 0],
+    "Via2":     [38, 0],
+    "Metal3":   [42, 0],
+    "Via3":     [40, 0],
+    "Metal4":   [46, 0],
+    "Via4":     [41, 0],
+    "Metal5":   [81, 0],
+    "Via5":     [82, 0],
+    "MetalTop": [53, 0]
+  },
+  "label_layers": [
+    {"layer": [30, 10], "conductor": "Poly2"},
+    {"layer": [34, 10], "conductor": "Metal1"},
+    {"layer": [36, 10], "conductor": "Metal2"},
+    {"layer": [42, 10], "conductor": "Metal3"},
+    {"layer": [46, 10], "conductor": "Metal4"},
+    {"layer": [81, 10], "conductor": "Metal5"},
+    {"layer": [53, 10], "conductor": "MetalTop"}
+  ],
+  "conductors": [
+    {
+      "name": "N+ diffusion",
+      "plane": "SI",
+      "expr": "(COMP & NPLUS) - POLY - SAB",
+      "rsh": 6.3,
+      "mesh_scale": 0.65
+    },
+    {
+      "name": "P+ diffusion",
+      "plane": "SI",
+      "expr": "(COMP & PPLUS) - POLY - SAB",
+      "rsh": 7.0,
+      "mesh_scale": 0.65
+    },
+    {
+      "name": "N+ diff (unsal)",
+      "plane": "SI",
+      "expr": "(COMP & NPLUS & SAB) - POLY",
+      "rsh": 60.0,
+      "mesh_scale": 0.65
+    },
+    {
+      "name": "P+ diff (unsal)",
+      "plane": "SI",
+      "expr": "(COMP & PPLUS & SAB) - POLY",
+      "rsh": 185.0,
+      "mesh_scale": 0.65
+    },
+    {
+      "name": "NMOS channel",
+      "plane": "SI",
+      "expr": "COMP & POLY & NPLUS",
+      "rsh": 17331.9,
+      "is_channel": true,
+      "channel_type": "nmos",
+      "mesh_scale": 0.5
+    },
+    {
+      "name": "PMOS channel",
+      "plane": "SI",
+      "expr": "COMP & POLY & PPLUS",
+      "rsh": 35357.1,
+      "is_channel": true,
+      "channel_type": "pmos",
+      "mesh_scale": 0.5
+    },
+    {
+      "name": "Poly2",
+      "plane": "POLY",
+      "expr": "POLY - SAB",
+      "rsh": 6.8,
+      "mesh_scale": 1.0
+    },
+    {
+      "name": "Poly2 (unsal)",
+      "plane": "POLY",
+      "expr": "POLY & SAB",
+      "rsh": 310.0,
+      "mesh_scale": 1.0
+    },
+    {
+      "name": "Metal1",
+      "plane": "M1",
+      "expr": "Metal1",
+      "rsh": 0.090,
+      "mesh_scale": 1.2
+    },
+    {
+      "name": "Metal2",
+      "plane": "M2",
+      "expr": "Metal2",
+      "rsh": 0.090,
+      "mesh_scale": 1.8
+    },
+    {
+      "name": "Metal3",
+      "plane": "M3",
+      "expr": "Metal3",
+      "rsh": 0.090,
+      "mesh_scale": 2.5
+    },
+    {
+      "name": "Metal4",
+      "plane": "M4",
+      "expr": "Metal4",
+      "rsh": 0.090,
+      "mesh_scale": 3.0
+    },
+    {
+      "name": "Metal5",
+      "plane": "M5",
+      "expr": "Metal5",
+      "rsh": 0.090,
+      "mesh_scale": 3.5
+    },
+    {
+      "name": "MetalTop",
+      "plane": "MTOP",
+      "expr": "MetalTop",
+      "rsh": 0.040,
+      "mesh_scale": 4.0
+    }
+  ],
+  "vias": [
+    {
+      "name": "Contacts (N+)",
+      "layer": "CONTACT",
+      "bottom": ["N+ diffusion", "N+ diff (unsal)"],
+      "top": ["Metal1"],
+      "r_via": 6.3,
+      "nominal_area": 0.0484
+    },
+    {
+      "name": "Contacts (P+)",
+      "layer": "CONTACT",
+      "bottom": ["P+ diffusion", "P+ diff (unsal)"],
+      "top": ["Metal1"],
+      "r_via": 5.2,
+      "nominal_area": 0.0484
+    },
+    {
+      "name": "Contacts (Poly)",
+      "layer": "CONTACT",
+      "bottom": ["Poly2", "Poly2 (unsal)"],
+      "top": ["Metal1"],
+      "r_via": 5.9,
+      "nominal_area": 0.0484
+    },
+    {
+      "name": "Via1",
+      "layer": "Via1",
+      "bottom": ["Metal1"],
+      "top": ["Metal2", "Metal3", "Metal4", "Metal5", "MetalTop"],
+      "r_via": 4.5,
+      "nominal_area": 0.0676
+    },
+    {
+      "name": "Via2",
+      "layer": "Via2",
+      "bottom": ["Metal2"],
+      "top": ["Metal3", "Metal4", "Metal5", "MetalTop"],
+      "r_via": 4.5,
+      "nominal_area": 0.0676
+    },
+    {
+      "name": "Via3",
+      "layer": "Via3",
+      "bottom": ["Metal3"],
+      "top": ["Metal4", "Metal5", "MetalTop"],
+      "r_via": 4.5,
+      "nominal_area": 0.0676
+    },
+    {
+      "name": "Via4",
+      "layer": "Via4",
+      "bottom": ["Metal4"],
+      "top": ["Metal5", "MetalTop"],
+      "r_via": 4.5,
+      "nominal_area": 0.0676
+    },
+    {
+      "name": "Via5",
+      "layer": "Via5",
+      "bottom": ["Metal5"],
+      "top": ["MetalTop"],
+      "r_via": 4.5,
+      "nominal_area": 0.0676
+    }
+  ],
+  "terminal_priority": [
+    "MetalTop", "Metal5", "Metal4", "Metal3", "Metal2", "Metal1",
+    "Poly2", "Poly2 (unsal)", "N+ diffusion", "P+ diffusion",
+    "N+ diff (unsal)", "P+ diff (unsal)"
+  ]
+}
