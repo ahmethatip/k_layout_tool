@@ -103,9 +103,9 @@ def render_hotspot_png(result, layer_name, png_path):
 class HotspotDialog(pya.QDialog):
     """Displays the rendered Voltage & Power-Density map with a layer switcher."""
 
-    def __init__(self, result, parent=None):
+    def __init__(self, res, parent=None):
         super().__init__(parent)
-        self.result = result
+        self._res = res
         self._tmp_png = os.path.join(tempfile.gettempdir(), "klayout_series_r_hotspot.png")
 
         self.setWindowTitle("Voltage & Hotspot Map — 2.5D FEM")
@@ -116,12 +116,12 @@ class HotspotDialog(pya.QDialog):
         top_bar = pya.QHBoxLayout()
         top_bar.addWidget(pya.QLabel("Conductor Layer:"))
         self.layer_combo = pya.QComboBox()
-        plot_layers = [name for name, m in result.meshes.items() if m.n_tris > 0]
+        plot_layers = [name for name, m in res.meshes.items() if m.n_tris > 0]
         # Order highest-contribution metal/layer first
-        plot_layers.sort(key=lambda n: -result.breakdown.get(n, 0.0))
+        plot_layers.sort(key=lambda n: -res.breakdown.get(n, 0.0))
         for lname in plot_layers:
-            r_l = result.breakdown.get(lname, 0.0)
-            self.layer_combo.addItem("%s  (%.4g ohm, %.1f%%)" % (lname, r_l, 100.0 * r_l / result.r_total), lname)
+            r_l = res.breakdown.get(lname, 0.0)
+            self.layer_combo.addItem("%s  (%.4g ohm, %.1f%%)" % (lname, r_l, 100.0 * r_l / res.r_total), lname)
         self.layer_combo.currentIndexChanged.connect(self._update_plot)
         top_bar.addWidget(self.layer_combo, 1)
 
@@ -145,7 +145,7 @@ class HotspotDialog(pya.QDialog):
             return
         lname = self.layer_combo.itemData(idx)
         try:
-            render_hotspot_png(self.result, lname, self._tmp_png)
+            render_hotspot_png(self._res, lname, self._tmp_png)
             pix = pya.QPixmap(self._tmp_png)
             self.img_label.setPixmap(pix.scaled(940, 480, pya.Qt.KeepAspectRatio, pya.Qt.SmoothTransformation))
         except Exception as e:
@@ -315,7 +315,10 @@ class SeriesRDialog(pya.QDialog):
 
         self.table = pya.QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["Layer / Element", "Resistance (ohm)", "Share (%)"])
-        self.table.horizontalHeader().setStretchLastSection(True)
+        hdr = self.table.horizontalHeader
+        if callable(hdr):
+            hdr = hdr()
+        hdr.setStretchLastSection(True)
         self.table.setColumnWidth(0, 220)
         self.table.setColumnWidth(1, 150)
         res_lay.addWidget(self.table, 1)
