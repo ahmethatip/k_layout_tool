@@ -23,16 +23,16 @@ Built entirely on KLayout's native C++ Constrained Delaunay Triangulation (`Regi
 
 ### Windows
 ```powershell
-git clone <your-repo-url>
-cd klayout_series_r
+git clone https://github.com/ahmethatip/k_layout_tool.git
+cd k_layout_tool
 .\install.bat
 ```
 *(Or double-click `install.bat` in File Explorer.)*
 
 ### Linux / macOS
 ```bash
-git clone <your-repo-url>
-cd klayout_series_r
+git clone https://github.com/ahmethatip/k_layout_tool.git
+cd k_layout_tool
 ./install.sh
 ```
 
@@ -81,6 +81,8 @@ See [tech/tech_gf180mcu.json](tech/tech_gf180mcu.json) and [tech/tech_sky130.jso
 
 ## Repository Structure
 ```text
+├── README.md                      # Installation & usage guide
+├── ARCHITECTURE.md                # FEM math, KLayout conventions & extension notes
 ├── grain.xml                      # KLayout Salt package manifest
 ├── install.ps1 / install.sh       # 1-click installers for Windows / Linux / macOS
 ├── series_r_extract.py            # Direct CLI & Macro IDE entry point

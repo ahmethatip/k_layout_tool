@@ -5,10 +5,10 @@
  <api-version>0.29</api-version>
  <title>Series Resistance Extractor (2.5D FEM)</title>
  <doc>Technology-agnostic 2.5D Conforming Triangular FEM series-resistance extractor for KLayout. Supports pin labels, KLayout rulers, selected shapes, marker layers, channel modes, PDK layer extraction, and voltage/hotspot visualization.</doc>
- <doc-url/>
- <url/>
+ <doc-url>https://github.com/ahmethatip/k_layout_tool</doc-url>
+ <url>https://github.com/ahmethatip/k_layout_tool</url>
  <license>MIT</license>
- <author/>
+ <author>ahmethatip</author>
  <author-contact/>
  <authored-time>2026-12-04T14:30:00</authored-time>
  <installed-time/>
