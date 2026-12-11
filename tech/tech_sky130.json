@@ -45,13 +45,13 @@
     { "name": "P+ diff",      "plane": "SI",   "expr": "(DIFF & PSDM) - POLY", "rsh": 197.0,   "mesh_scale": 0.65 },
     { "name": "NMOS channel", "plane": "SI",   "expr": "DIFF & POLY & NSDM",   "rsh": 12000.0, "is_channel": true, "channel_type": "nmos", "mesh_scale": 0.5 },
     { "name": "PMOS channel", "plane": "SI",   "expr": "DIFF & POLY & PSDM",   "rsh": 28000.0, "is_channel": true, "channel_type": "pmos", "mesh_scale": 0.5 },
-    { "name": "Poly",         "plane": "POLY", "expr": "POLY",                 "rsh": 48.2,    "mesh_scale": 1.0 },
-    { "name": "LI1",          "plane": "LI1",  "expr": "LI1",                  "rsh": 12.8,    "mesh_scale": 1.0 },
-    { "name": "MET1",         "plane": "M1",   "expr": "MET1",                 "rsh": 0.125,   "mesh_scale": 1.2 },
-    { "name": "MET2",         "plane": "M2",   "expr": "MET2",                 "rsh": 0.125,   "mesh_scale": 1.8 },
-    { "name": "MET3",         "plane": "M3",   "expr": "MET3",                 "rsh": 0.047,   "mesh_scale": 2.5 },
-    { "name": "MET4",         "plane": "M4",   "expr": "MET4",                 "rsh": 0.047,   "mesh_scale": 3.0 },
-    { "name": "MET5",         "plane": "M5",   "expr": "MET5",                 "rsh": 0.029,   "mesh_scale": 4.0 }
+    { "name": "Poly",         "plane": "POLY", "expr": "POLY",                 "rsh": 48.2,    "thickness_um": 0.18,  "mesh_scale": 1.0 },
+    { "name": "LI1",          "plane": "LI1",  "expr": "LI1",                  "rsh": 12.8,    "thickness_um": 0.10,  "mesh_scale": 1.0 },
+    { "name": "MET1",         "plane": "M1",   "expr": "MET1",                 "rsh": 0.125,   "thickness_um": 0.36,  "mesh_scale": 1.2 },
+    { "name": "MET2",         "plane": "M2",   "expr": "MET2",                 "rsh": 0.125,   "thickness_um": 0.36,  "mesh_scale": 1.8 },
+    { "name": "MET3",         "plane": "M3",   "expr": "MET3",                 "rsh": 0.047,   "thickness_um": 0.845, "mesh_scale": 2.5 },
+    { "name": "MET4",         "plane": "M4",   "expr": "MET4",                 "rsh": 0.047,   "thickness_um": 0.845, "mesh_scale": 3.0 },
+    { "name": "MET5",         "plane": "M5",   "expr": "MET5",                 "rsh": 0.029,   "thickness_um": 1.26,  "mesh_scale": 4.0 }
   ],
   "vias": [
     { "name": "LICON (N+)",   "layer": "LICON", "bottom": ["N+ diff"], "top": ["LI1"],  "r_via": 185.0, "nominal_area": 0.0289 },

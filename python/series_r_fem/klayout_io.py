@@ -17,7 +17,7 @@ try:
 except ImportError:
     import klayout.db as pya
 
-from .solver import DEFAULT_TECH, get_region
+from .solver import DEFAULT_TECH, eval_region_expr, get_region
 
 
 @dataclass
@@ -274,6 +274,47 @@ def has_marker_terminals(layout, top, tech):
     ra = get_region(layout, top, tcfg.get("term_a", [1000, 0]), merged=False)
     rb = get_region(layout, top, tcfg.get("term_b", [1001, 0]), merged=False)
     return (not ra.is_empty()) and (not rb.is_empty())
+
+
+def build_conductor_regions(layout, top, tech, include_channels=False):
+    """
+    Evaluate conductor regions for fast probe-layer detection.
+    Returns (cond_regions_dict, ordered_priority_list).
+    """
+    raw_layers = {
+        name: get_region(layout, top, ld, merged=True)
+        for name, ld in tech.get("layers", {}).items()
+    }
+    cond_regions = {}
+    for cdef in tech.get("conductors", []):
+        if cdef.get("is_channel", False) and not include_channels:
+            continue
+        reg = eval_region_expr(cdef["expr"], raw_layers)
+        if not reg.is_empty():
+            cond_regions[cdef["name"]] = reg
+
+    priority = []
+    seen = set()
+    for name in tech.get("terminal_priority", []):
+        if name in cond_regions and name not in seen:
+            priority.append(name)
+            seen.add(name)
+    for name in cond_regions:
+        if name not in seen:
+            priority.append(name)
+            seen.add(name)
+    return cond_regions, priority
+
+
+def detect_conductors_at_region(probe_region, cond_regions, priority_order):
+    """Return ordered list of conductor names physically present under `probe_region`."""
+    if probe_region is None or probe_region.is_empty() or not cond_regions:
+        return []
+    return [
+        cname
+        for cname in priority_order
+        if cname in cond_regions and not (cond_regions[cname] & probe_region).is_empty()
+    ]
 
 
 # ---------------- 5. Auto-Generate Tech JSON from KLayout View -----------

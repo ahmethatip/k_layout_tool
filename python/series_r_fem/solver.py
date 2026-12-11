@@ -69,14 +69,14 @@ DEFAULT_TECH = {
         {"name": "P+ diff (unsal)", "plane": "SI",   "expr": "(COMP & PPLUS & SAB) - POLY", "rsh": 185.0,   "mesh_scale": 0.65},
         {"name": "NMOS channel",    "plane": "SI",   "expr": "COMP & POLY & NPLUS",         "rsh": 17331.9, "mesh_scale": 0.5, "is_channel": True, "channel_type": "nmos"},
         {"name": "PMOS channel",    "plane": "SI",   "expr": "COMP & POLY & PPLUS",         "rsh": 35357.1, "mesh_scale": 0.5, "is_channel": True, "channel_type": "pmos"},
-        {"name": "Poly2",           "plane": "POLY", "expr": "POLY - SAB",                  "rsh": 6.8,     "mesh_scale": 1.0},
-        {"name": "Poly2 (unsal)",   "plane": "POLY", "expr": "POLY & SAB",                  "rsh": 310.0,   "mesh_scale": 1.0},
-        {"name": "Metal1",          "plane": "M1",   "expr": "Metal1",                      "rsh": 0.090,   "mesh_scale": 1.2},
-        {"name": "Metal2",          "plane": "M2",   "expr": "Metal2",                      "rsh": 0.090,   "mesh_scale": 1.8},
-        {"name": "Metal3",          "plane": "M3",   "expr": "Metal3",                      "rsh": 0.090,   "mesh_scale": 2.5},
-        {"name": "Metal4",          "plane": "M4",   "expr": "Metal4",                      "rsh": 0.090,   "mesh_scale": 3.0},
-        {"name": "Metal5",          "plane": "M5",   "expr": "Metal5",                      "rsh": 0.090,   "mesh_scale": 3.5},
-        {"name": "MetalTop",        "plane": "MTOP", "expr": "MetalTop",                    "rsh": 0.040,   "mesh_scale": 4.0},
+        {"name": "Poly2",           "plane": "POLY", "expr": "POLY - SAB",                  "rsh": 6.8,     "thickness_um": 0.20, "mesh_scale": 1.0},
+        {"name": "Poly2 (unsal)",   "plane": "POLY", "expr": "POLY & SAB",                  "rsh": 310.0,   "thickness_um": 0.20, "mesh_scale": 1.0},
+        {"name": "Metal1",          "plane": "M1",   "expr": "Metal1",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 1.2},
+        {"name": "Metal2",          "plane": "M2",   "expr": "Metal2",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 1.8},
+        {"name": "Metal3",          "plane": "M3",   "expr": "Metal3",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 2.5},
+        {"name": "Metal4",          "plane": "M4",   "expr": "Metal4",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 3.0},
+        {"name": "Metal5",          "plane": "M5",   "expr": "Metal5",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 3.5},
+        {"name": "MetalTop",        "plane": "MTOP", "expr": "MetalTop",                    "rsh": 0.040,   "thickness_um": 0.90, "mesh_scale": 4.0},
     ],
     "vias": [
         {"name": "Contacts (N+)",   "layer": "CONTACT", "bottom": ["N+ diffusion", "N+ diff (unsal)"], "top": ["Metal1"], "r_via": 6.3, "nominal_area": 0.0484},
@@ -114,18 +114,75 @@ class ExtractionResult:
     warnings: list = field(default_factory=list)
     meshes: dict = field(default_factory=dict)
     voltages: object = None  # np.ndarray (n_nodes + 2,)
+    peak_sheet_j_1v_ma_um: dict = field(default_factory=dict)
+    layer_thickness_um: dict = field(default_factory=dict)
+    peak_via_i_1v_ma_cut: dict = field(default_factory=dict)
 
-    def format_report(self):
-        return format_report(self.r_total, self.breakdown)
+    def drive_scale(self, drive_voltage_v=None, drive_current_ma=None):
+        """Return (v_drop_v, i_total_ma, scale) for a given voltage or current stimulus."""
+        if drive_current_ma is not None:
+            i_total_ma = float(drive_current_ma)
+            v_drop_v = (i_total_ma * 1e-3) * self.r_total
+        else:
+            v_drop_v = 1.0 if drive_voltage_v is None else float(drive_voltage_v)
+            i_total_ma = (v_drop_v / self.r_total) * 1000.0
+        return v_drop_v, i_total_ma, v_drop_v
 
-    def to_csv(self):
-        lines = ["Layer,Resistance_ohm,Share_pct"]
+    def format_report(self, drive_voltage_v=1.0, drive_current_ma=None):
+        v_drop, i_tot_ma, scale = self.drive_scale(drive_voltage_v, drive_current_ma)
+        p_tot_mw = v_drop * i_tot_ma
+        lines = [
+            "Series resistance A -> B:  %.4g ohm" % self.r_total,
+            "Drive: dV = %.4g V, I = %.4g mA, P = %.4g mW" % (v_drop, i_tot_ma, p_tot_mw),
+            "",
+            "Where it sits:",
+        ]
         for cat, r in sorted(self.breakdown.items(), key=lambda t: -t[1]):
-            lines.append("%s,%.6g,%.3f" % (cat, r, 100.0 * r / self.r_total))
-        lines.append("TOTAL,%.6g,100.000" % self.r_total)
+            extra = ""
+            if cat in self.peak_sheet_j_1v_ma_um:
+                k_peak = self.peak_sheet_j_1v_ma_um[cat] * scale
+                t_um = self.layer_thickness_um.get(cat)
+                if t_um:
+                    extra = "   |  peak %.3g mA/um (%.3g mA/um^2)" % (k_peak, k_peak / t_um)
+                else:
+                    extra = "   |  peak %.3g mA/um" % k_peak
+            elif cat in self.peak_via_i_1v_ma_cut:
+                i_cut = self.peak_via_i_1v_ma_cut[cat] * scale
+                extra = "   |  peak %.3g mA/cut" % i_cut
+            lines.append("  %-18s %10.4g ohm   (%5.1f %%)%s" % (cat, r, 100.0 * r / self.r_total, extra))
         return "\n".join(lines)
 
-    def to_dict(self):
+    def to_csv(self, drive_voltage_v=1.0, drive_current_ma=None):
+        v_drop, i_tot_ma, scale = self.drive_scale(drive_voltage_v, drive_current_ma)
+        i_a = i_tot_ma * 1e-3
+        p_tot_mw = v_drop * i_tot_ma
+        lines = ["Layer,Resistance_ohm,Share_pct,Power_mW,Peak_Sheet_J_mA_per_um,Peak_Vol_J_mA_per_um2,Peak_Via_I_mA_per_cut"]
+        for cat, r in sorted(self.breakdown.items(), key=lambda t: -t[1]):
+            p_mw = (i_a * i_a * r) * 1000.0
+            k_str, j_str, via_str = "", "", ""
+            if cat in self.peak_sheet_j_1v_ma_um:
+                k_peak = self.peak_sheet_j_1v_ma_um[cat] * scale
+                k_str = "%.6g" % k_peak
+                t_um = self.layer_thickness_um.get(cat)
+                if t_um:
+                    j_str = "%.6g" % (k_peak / t_um)
+            elif cat in self.peak_via_i_1v_ma_cut:
+                via_str = "%.6g" % (self.peak_via_i_1v_ma_cut[cat] * scale)
+            lines.append("%s,%.6g,%.3f,%.6g,%s,%s,%s" % (
+                cat, r, 100.0 * r / self.r_total, p_mw, k_str, j_str, via_str
+            ))
+        lines.append("TOTAL,%.6g,100.000,%.6g,,," % (self.r_total, p_tot_mw))
+        return "\n".join(lines)
+
+    def to_dict(self, drive_voltage_v=1.0, drive_current_ma=None):
+        v_drop, i_tot_ma, scale = self.drive_scale(drive_voltage_v, drive_current_ma)
+        peak_sheet = {k: v * scale for k, v in self.peak_sheet_j_1v_ma_um.items()}
+        peak_vol = {
+            k: (v * scale) / self.layer_thickness_um[k]
+            for k, v in self.peak_sheet_j_1v_ma_um.items()
+            if k in self.layer_thickness_um
+        }
+        peak_via = {k: v * scale for k, v in self.peak_via_i_1v_ma_cut.items()}
         return {
             "tech": self.tech_name,
             "channel_mode": self.channel_mode,
@@ -133,7 +190,13 @@ class ExtractionResult:
             "term_a_layer": self.term_a_layer,
             "term_b_layer": self.term_b_layer,
             "r_total_ohm": self.r_total,
+            "drive_voltage_v": v_drop,
+            "drive_current_ma": i_tot_ma,
+            "power_total_mw": v_drop * i_tot_ma,
             "breakdown_ohm": dict(sorted(self.breakdown.items(), key=lambda t: -t[1])),
+            "peak_sheet_j_ma_per_um": peak_sheet,
+            "peak_vol_j_ma_per_um2": peak_vol,
+            "peak_via_i_ma_per_cut": peak_via,
             "n_nodes": self.n_nodes,
             "n_tris": self.n_tris,
             "elapsed_s": self.elapsed_s,
@@ -226,10 +289,11 @@ class LayerMesh:
     """
 
     def __init__(self, name, region, rsh, dbu, max_area_um2, min_b, node_offset,
-                 term_a_ov=None, term_b_ov=None):
+                 term_a_ov=None, term_b_ov=None, thickness_um=None):
         self.name = name
         self.full_region = region
         self.rsh = float(rsh)
+        self.thickness_um = float(thickness_um) if thickness_um else None
         self.dbu = float(dbu)
         self.node_offset = int(node_offset)
 
@@ -451,6 +515,20 @@ class LayerMesh:
         cols = np.tile(g_tris, (1, 3)).ravel()
         vals = K_local.ravel()
         return rows, cols, vals
+
+    def triangle_current_density(self, V, voltage_scale=1.0):
+        """Return per-triangle sheet current density (kx, ky, k_mag) in mA / um."""
+        if self.n_tris == 0:
+            empty = np.zeros(0, dtype=np.float64)
+            return empty, empty, empty
+        v_tri = V[self.tris + self.node_offset]
+        gx = np.sum(self.b * v_tri, axis=1)
+        gy = np.sum(self.c * v_tri, axis=1)
+        factor = -1000.0 * float(voltage_scale) / (self.det * self.rsh)
+        kx = gx * factor
+        ky = gy * factor
+        k_mag = np.hypot(kx, ky)
+        return kx, ky, k_mag
 
     def triangle_power_density(self, V):
         """Return per-triangle Joule power density (W / um^2 at 1V drive) array."""
@@ -749,6 +827,7 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
         mesh = LayerMesh(
             cname, reg, meta["rsh"], dbu, max_area_um2, min_b, node_offset,
             term_a_ov=ta_ov, term_b_ov=tb_ov,
+            thickness_um=meta.get("thickness_um"),
         )
         meshes[cname] = mesh
         node_offset += mesh.n_verts
@@ -774,6 +853,7 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
 
     coup_rows, coup_cols, coup_vals = [], [], []
     via_power_records = []
+    via_poly_records = []
     interface_power_records = []
 
     # 6. Co-planar lateral interface coupling
@@ -864,8 +944,10 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
                     if a_um2 <= 0.0:
                         continue
                     g_total = (a_um2 / nom_area) / r_via
+                    n_cuts = max(a_um2 / nom_area, 1e-6)
                     qpts = region_quadrature_points(pya.Region(poly), dbu)
                     linked_any = False
+                    poly_q_records = []
                     for xq, yq, wq in qpts:
                         loc_b = m_bot.locate(xq, yq, node_v1, node_v0)
                         loc_t = m_top.locate(xq, yq, node_v1, node_v0)
@@ -876,8 +958,11 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
                         weights = loc_b[1] + tuple(-w for w in loc_t[1])
                         stamp_rank1(coup_rows, coup_cols, coup_vals, nodes, weights, g_q)
                         via_power_records.append((vname, g_q, nodes, weights))
+                        poly_q_records.append((g_q, nodes, weights))
                         linked_any = True
-                    if not linked_any:
+                    if linked_any:
+                        via_poly_records.append((vname, n_cuts, poly_q_records))
+                    else:
                         missed_vias += 1
 
     if missed_vias:
@@ -967,6 +1052,26 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
         if p / p_total > 1e-6
     }
 
+    # Peak sheet current density (mA/um at 1V) and per-cut via current (mA/cut at 1V)
+    peak_sheet_j_1v = {}
+    layer_thickness_um = {}
+    for cname, mesh in meshes.items():
+        if mesh.n_tris > 0:
+            _, _, kmag = mesh.triangle_current_density(V, 1.0)
+            peak_sheet_j_1v[cname] = float(np.max(kmag))
+        if mesh.thickness_um:
+            layer_thickness_um[cname] = mesh.thickness_um
+
+    peak_via_i_1v = {}
+    for vname, n_cuts, qlist in via_poly_records:
+        i_poly_ma = 1000.0 * sum(
+            g_q * abs(sum(w * V[n] for n, w in zip(nodes, weights)))
+            for g_q, nodes, weights in qlist
+        )
+        i_per_cut_ma = i_poly_ma / n_cuts
+        if i_per_cut_ma > peak_via_i_1v.get(vname, 0.0):
+            peak_via_i_1v[vname] = float(i_per_cut_ma)
+
     if p_interface / p_total > 1e-3:
         emit_warn("Warning: co-planar interface penalty loss is %.2f%% (consider smaller mesh size)."
                   % (100.0 * p_interface / p_total))
@@ -1003,6 +1108,9 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
         warnings=warnings,
         meshes=meshes,
         voltages=V,
+        peak_sheet_j_1v_ma_um=peak_sheet_j_1v,
+        layer_thickness_um=layer_thickness_um,
+        peak_via_i_1v_ma_cut=peak_via_i_1v,
     )
 
 

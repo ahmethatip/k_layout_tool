@@ -88,6 +88,7 @@
       "plane": "POLY",
       "expr": "POLY - SAB",
       "rsh": 6.8,
+      "thickness_um": 0.20,
       "mesh_scale": 1.0
     },
     {
@@ -95,6 +96,7 @@
       "plane": "POLY",
       "expr": "POLY & SAB",
       "rsh": 310.0,
+      "thickness_um": 0.20,
       "mesh_scale": 1.0
     },
     {
@@ -102,6 +104,7 @@
       "plane": "M1",
       "expr": "Metal1",
       "rsh": 0.090,
+      "thickness_um": 0.55,
       "mesh_scale": 1.2
     },
     {
@@ -109,6 +112,7 @@
       "plane": "M2",
       "expr": "Metal2",
       "rsh": 0.090,
+      "thickness_um": 0.55,
       "mesh_scale": 1.8
     },
     {
@@ -116,6 +120,7 @@
       "plane": "M3",
       "expr": "Metal3",
       "rsh": 0.090,
+      "thickness_um": 0.55,
       "mesh_scale": 2.5
     },
     {
@@ -123,6 +128,7 @@
       "plane": "M4",
       "expr": "Metal4",
       "rsh": 0.090,
+      "thickness_um": 0.55,
       "mesh_scale": 3.0
     },
     {
@@ -130,6 +136,7 @@
       "plane": "M5",
       "expr": "Metal5",
       "rsh": 0.090,
+      "thickness_um": 0.55,
       "mesh_scale": 3.5
     },
     {
@@ -137,6 +144,7 @@
       "plane": "MTOP",
       "expr": "MetalTop",
       "rsh": 0.040,
+      "thickness_um": 0.90,
       "mesh_scale": 4.0
     }
   ],

@@ -38,6 +38,8 @@ def run_cli(argv=None, klayout_globals=None):
     probe_um = float(kg.get("probe", 0.30))
     attach_a = kg.get("attach_a")
     attach_b = kg.get("attach_b")
+    drive_v = float(kg.get("voltage", 1.0)) if "voltage" in kg else None
+    drive_i_ma = float(kg.get("current_ma")) if "current_ma" in kg else None
     out_json = kg.get("json_out")
     out_csv = kg.get("csv_out")
 
@@ -65,6 +67,10 @@ def run_cli(argv=None, klayout_globals=None):
             attach_a = args[i + 1]; i += 2
         elif a == "--attach-b" and i + 1 < len(args):
             attach_b = args[i + 1]; i += 2
+        elif a == "--voltage" and i + 1 < len(args):
+            drive_v = float(args[i + 1]); i += 2
+        elif a == "--current-ma" and i + 1 < len(args):
+            drive_i_ma = float(args[i + 1]); i += 2
         elif a == "--json" and i + 1 < len(args):
             out_json = args[i + 1]; i += 2
         elif a == "--csv" and i + 1 < len(args):
@@ -86,6 +92,8 @@ def run_cli(argv=None, klayout_globals=None):
             "  --attach-b <CONDUCTOR>    Force conductor layer for Terminal B\n"
             "  --channel <mode>          both | nmos | pmos | off (default: both)\n"
             "  --mesh <um>               Base FEM edge size in um (default: 0.25)\n"
+            "  --voltage <V>             Applied drive voltage in V for current density (default: 1.0)\n"
+            "  --current-ma <mA>         Applied drive current in mA (overrides --voltage)\n"
             "  --cell <NAME>             Cell name (default: top cell)\n"
             "  --json <out.json>         Write JSON report\n"
             "  --csv <out.csv>           Write CSV report"
@@ -131,12 +139,16 @@ def run_cli(argv=None, klayout_globals=None):
         attach_b=attach_b,
         log=print,
     )
-    print(res.format_report())
+    if drive_i_ma is None and drive_v is None:
+        drive_v = 1.0
+    drv_kwargs = {"drive_voltage_v": None if drive_i_ma is not None else drive_v, "drive_current_ma": drive_i_ma}
+
+    print(res.format_report(**drv_kwargs))
 
     if out_json:
         with open(out_json, "w", encoding="utf-8") as f:
-            json.dump(res.to_dict(), f, indent=2)
+            json.dump(res.to_dict(**drv_kwargs), f, indent=2)
     if out_csv:
         with open(out_csv, "w", encoding="utf-8") as f:
-            f.write(res.to_csv() + "\n")
+            f.write(res.to_csv(**drv_kwargs) + "\n")
     return 0

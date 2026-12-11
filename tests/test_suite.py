@@ -28,6 +28,8 @@ if _PY not in sys.path:
 import pya
 from series_r_fem.solver import DEFAULT_TECH, extract
 from series_r_fem.klayout_io import (
+    build_conductor_regions,
+    detect_conductors_at_region,
     discover_tech_files,
     extract_pin_labels,
     make_point_probe_region,
@@ -222,6 +224,52 @@ def run_all_tests():
     names = [t[2]["name"] for t in techs]
     assert "GF180MCU" in names and "SKY130" in names, f"Expected GF180MCU & SKY130, got {names}"
     report.append(f"PASS Test 7 (Tech discovery): {names}")
+
+    # 8. Current density, via-cut current, layer detection, and plotting metrics
+    # 8a. Straight Metal2 bar (L=10 um, W=2 um, t=0.55 um, R=0.45 ohm): at I=10 mA => K=5.0 mA/um, J=9.091 mA/um^2
+    ly_b, top_b = new_layout()
+    m2_b, ta_b, tb_b = lay(ly_b, 36), lay(ly_b, 1000), lay(ly_b, 1001)
+    top_b.shapes(m2_b).insert(pya.Box(um(-0.2), um(0), um(10.2), um(2.0)))
+    top_b.shapes(ta_b).insert(pya.Box(um(-0.2), um(0), um(0.0), um(2.0)))
+    top_b.shapes(tb_b).insert(pya.Box(um(10.0), um(0), um(10.2), um(2.0)))
+    res_b = extract(ly_b, top_b, mesh_size=0.25)
+    _, _, scale_10ma = res_b.drive_scale(drive_current_ma=10.0)
+    k_peak_10ma = res_b.peak_sheet_j_1v_ma_um["Metal2"] * scale_10ma
+    j_peak_10ma = k_peak_10ma / res_b.layer_thickness_um["Metal2"]
+    assert abs(k_peak_10ma - 5.0) / 5.0 < 0.01, f"Expected K=5.0 mA/um, got {k_peak_10ma}"
+    assert abs(j_peak_10ma - (5.0 / 0.55)) / (5.0 / 0.55) < 0.01, f"Expected J=9.091, got {j_peak_10ma}"
+
+    # 8b. 3x Bar Via1 at I=9 mA => I_cut = 3.0 mA/cut
+    ly_v, top_v = new_layout()
+    m1_v, v1_v, m2_v, ta_v, tb_v = lay(ly_v, 34), lay(ly_v, 35), lay(ly_v, 36), lay(ly_v, 1000), lay(ly_v, 1001)
+    top_v.shapes(m1_v).insert(pya.Box(um(0), um(0), um(2.0), um(1.0)))
+    top_v.shapes(m2_v).insert(pya.Box(um(1.0), um(0), um(3.0), um(1.0)))
+    top_v.shapes(v1_v).insert(pya.Box(um(1.10), um(0.37), um(1.88), um(0.63)))
+    top_v.shapes(ta_v).insert(pya.Box(um(0), um(0), um(0.2), um(1.0)))
+    top_v.shapes(tb_v).insert(pya.Box(um(2.8), um(0), um(3.0), um(1.0)))
+    res_v = extract(ly_v, top_v, mesh_size=0.20)
+    _, _, scale_9ma = res_v.drive_scale(drive_current_ma=9.0)
+    i_cut_9ma = res_v.peak_via_i_1v_ma_cut["Via1"] * scale_9ma
+    assert abs(i_cut_9ma - 3.0) / 3.0 < 0.01, f"Expected 3.0 mA/cut, got {i_cut_9ma}"
+
+    # 8c. Layer detection under point probe on inverter + sheet_j/vol_j PNG plots
+    ly_i, top_i = build_cmos_inverter()
+    cregs, prio = build_conductor_regions(ly_i, top_i, DEFAULT_TECH, include_channels=False)
+    # Probe over NMOS source contact area (x=0.30, y=0.90): overlaps Metal1 and N+ diffusion
+    probe_sd = make_point_probe_region(0.30, 0.90, 0.20, ly_i.dbu)
+    hits_sd = detect_conductors_at_region(probe_sd, cregs, prio)
+    assert hits_sd == ["Metal1", "N+ diffusion"], f"Expected ['Metal1', 'N+ diffusion'], got {hits_sd}"
+
+    with tempfile.TemporaryDirectory() as td:
+        for metric_name in ("sheet_j", "vol_j", "power"):
+            p_png = os.path.join(td, f"map_{metric_name}.png")
+            render_hotspot_png(res_pd, "Metal1", p_png, metric=metric_name, drive_current_ma=2.0, show_arrows=True)
+            assert os.path.getsize(p_png) > 5000
+
+    report.append(
+        f"PASS Test 8 (Current density & layer detect): K={k_peak_10ma:.3f} mA/um, "
+        f"J={j_peak_10ma:.3f} mA/um^2, Via1={i_cut_9ma:.3f} mA/cut, hits={hits_sd}"
+    )
 
     return report
 

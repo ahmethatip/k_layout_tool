@@ -8,14 +8,16 @@ Built entirely on KLayout's native C++ Constrained Delaunay Triangulation (`Regi
 
 ## Key Features
 - **Zero staircasing on arbitrary geometries** (triangles, tapered power-FET wedges, 45°/curved routing) and exact gate length $L$.
-- **Zero-GDS-modification probing** right inside KLayout GUI:
+- **Zero-GDS-modification probing** right inside KLayout GUI with **live Start/End layer inspection & selection**:
   1. **Pin Labels** — auto-detects `VDD`, `VSS`, `OUT`, `IN`, etc. from `Metal*_Label` layers.
-  2. **KLayout Ruler (`R` tool)** — draw a ruler from Point A to Point B like multimeter probes.
+  2. **KLayout Ruler (`R` tool)** — draw a ruler from Start (A) to End (B) like multimeter probes (with `Swap Start <-> End`).
   3. **Selected Shapes (`Shift+Click` 2)** — probe any two selected shapes/pins on their exact layers.
   4. **Marker Layers (`1000/0`, `1001/0`)** — classic box workflow for batch/CLI runs, with automatic net-short warnings if a box touches multiple disconnected polygons.
+  - Shows **all conducting layers physically underneath Start (A) and End (B)** in real time and lets you pick which layer to probe via `Start Layer (A)` / `End Layer (B)`.
+- **Current Density & Electromigration Inspection** — reports peak sheet current density ($\text{mA}/\mu\text{m}$), volume current density ($\text{mA}/\mu\text{m}^2$ when `thickness_um` is set), and per-via cut current ($\text{mA}/\text{cut}$) for any applied voltage ($\text{V}$) or current ($\text{mA}$).
 - **CMOS Channel Modes** — switch between `Both (NMOS + PMOS)`, `NMOS Only`, `PMOS Only`, and `Off (Interconnect / Passive Only)`.
 - **Technology-Agnostic & PDK Auto-Extract** — auto-matches KLayout's active technology to `tech/*.json`, plus a **"Generate from View..."** button that extracts layer numbers and label layers straight from KLayout's Layer Panel for any new PDK.
-- **Voltage & Power-Density Hotspot Map** — 1-click 2D visualization of potential $V(x,y)$ and Joule heating hotspots $\log_{10}(p)$ per layer, plus CSV/JSON export.
+- **Voltage & Current-Density Map** — 1-click 2D visualization of potential $V(x,y)$ with current-flow arrows and sheet/volume current density or Joule hotspot maps per layer, plus CSV/JSON export.
 
 ---
 
@@ -50,8 +52,9 @@ Then **restart KLayout** and launch from:
    - **Has Pin Labels** (`VDD`, `VSS`, `OUT`, `IN`): pick them directly from the dropdowns.
    - **No Pin Labels** (e.g., tapered transistor): press **`R`** in KLayout, draw a ruler from A to B, click **Refresh View**, and click **Extract Resistance**.
    - **Two specific shapes**: `Shift+Click` Shape A and Shape B, click **Refresh View**, and click **Extract Resistance**.
-4. Pick **Transistor Channels** (`NMOS Only`, `PMOS Only`, `Both`, or `Off`) and click **Extract Resistance**.
-5. Click **Voltage & Hotspot Map...** to visualize voltage drop and current-crowding hotspots, or **Export CSV / JSON...**.
+4. Check the live **`Layers under Start (A) / End (B)`** banner and optionally pick a specific **`Start Layer (A)`** or **`End Layer (B)`** (for example, to probe `Metal1` instead of `Metal2` underneath a ruler tip).
+5. Pick **Transistor Channels** (`NMOS Only`, `PMOS Only`, `Both`, or `Off`) and click **Extract Resistance**.
+6. Adjust **Drive Stimulus** (`Applied Voltage dV (V)` or `Applied Current I (mA)`) to see power and peak current density (`mA/um`, `mA/um^2`, `mA/cut`) update live, or click **Voltage & Current Density Map...** / **Export CSV / JSON...**.
 
 ---
 
@@ -60,7 +63,7 @@ Then **restart KLayout** and launch from:
 ### Using KLayout's bundled Python (no `pip install` needed)
 ```powershell
 klayout_app.exe -b -r series_r_extract.py -rd gds=inverter.gds -rd pin_a=VDD -rd pin_b=OUT -rd channel=pmos
-klayout_app.exe -b -r series_r_extract.py -rd gds=transistor.gds -rd mesh=0.15 -rd json_out=report.json
+klayout_app.exe -b -r series_r_extract.py -rd gds=transistor.gds -rd mesh=0.15 -rd current_ma=10 -rd json_out=report.json
 ```
 
 ### Using standalone Python (`pip install klayout numpy scipy`)
