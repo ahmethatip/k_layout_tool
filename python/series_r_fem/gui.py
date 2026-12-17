@@ -92,6 +92,20 @@ def _save_prefs(data):
         pass
 
 
+def _ordered_plot_layers(res):
+    """Order meshed layers with non-channel conductors first (highest EM/R first), then channels."""
+    ch = set(getattr(res, "channel_layers", []) or [])
+    plot_layers = [name for name, m in res.meshes.items() if m.n_tris > 0]
+
+    def _key(n):
+        is_ch = 1 if n in ch else 0
+        _, pct, _ = res.em_utilization(n, 1.0)
+        return (is_ch, -(pct or 0.0), -res.breakdown.get(n, 0.0))
+
+    plot_layers.sort(key=_key)
+    return plot_layers
+
+
 def _make_kpi_card(title, default_val="--"):
     """Build a compact scannable KPI card widget returning (frame, val_label, sub_label)."""
     frame = pya.QFrame()
@@ -99,7 +113,7 @@ def _make_kpi_card(title, default_val="--"):
         "QFrame { background: #f8fafc; border: 1px solid #d0d7de; border-radius: 5px; }"
     )
     lay = pya.QVBoxLayout(frame)
-    lay.setContentsMargins(8, 6, 8, 6)
+    lay.setContentsMargins(10, 8, 10, 8)
     lay.setSpacing(2)
 
     t_lbl = pya.QLabel(title)
@@ -278,8 +292,7 @@ class HotspotDialog(pya.QDialog):
         top_bar = pya.QHBoxLayout()
         top_bar.addWidget(pya.QLabel("Layer:"))
         self.layer_combo = pya.QComboBox()
-        plot_layers = [name for name, m in res.meshes.items() if m.n_tris > 0]
-        plot_layers.sort(key=lambda n: -res.breakdown.get(n, 0.0))
+        plot_layers = _ordered_plot_layers(res)
         for lname in plot_layers:
             r_l = res.breakdown.get(lname, 0.0)
             self.layer_combo.addItem("%s  (%.4g ohm, %.1f%%)" % (lname, r_l, 100.0 * r_l / res.r_total), lname)
@@ -360,7 +373,7 @@ class SeriesRDialog(pya.QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Series Resistance & Current Density Extractor (2.5D FEM)")
-        self.resize(760, 820)
+        self.resize(1140, 720)
 
         self.tech_entries = []  # [(label, path, dict)]
         self.pins = []
@@ -374,6 +387,7 @@ class SeriesRDialog(pya.QDialog):
         self._refreshing = False
         self._hooked_view = None
         self._rdb_index = None
+        self._embedded_map_png = os.path.join(tempfile.gettempdir(), "klayout_series_r_embedded_map.png")
 
         self._build_ui()
         self._load_tech_list()
@@ -389,43 +403,80 @@ class SeriesRDialog(pya.QDialog):
 
     # ---------------- UI Construction ------------------------------------
     def _build_ui(self):
-        main = pya.QVBoxLayout(self)
+        root = pya.QVBoxLayout(self)
+        root.setContentsMargins(10, 10, 10, 10)
 
+        left_pane = pya.QWidget(self)
+        left_pane.setMinimumWidth(390)
+        left_lay = pya.QVBoxLayout(left_pane)
+        left_lay.setContentsMargins(0, 0, 6, 0)
+        left_lay.setSpacing(8)
+
+        right_pane = pya.QWidget(self)
+        right_pane.setMinimumWidth(620)
+        right_lay = pya.QVBoxLayout(right_pane)
+        right_lay.setContentsMargins(6, 0, 0, 0)
+        right_lay.setSpacing(8)
+
+        self._left_pane = left_pane
+        self._right_pane = right_pane
+
+        if hasattr(pya, "QSplitter"):
+            splitter = pya.QSplitter(pya.Qt.Horizontal, self)
+            splitter.addWidget(left_pane)
+            splitter.addWidget(right_pane)
+            splitter.setSizes([430, 700])
+            self._splitter = splitter
+            root.addWidget(splitter, 1)
+        else:
+            hbox = pya.QHBoxLayout()
+            hbox.addWidget(left_pane, 4)
+            hbox.addWidget(right_pane, 7)
+            root.addLayout(hbox, 1)
+
+        # ==================== LEFT PANE: SETUP & PROBING ====================
         # --- Section 1: Technology Stack ---
         tech_box = pya.QGroupBox("1. Technology Stack")
-        tech_lay = pya.QHBoxLayout(tech_box)
+        tech_lay = pya.QVBoxLayout(tech_box)
         self.tech_combo = pya.QComboBox()
         self.tech_combo.currentIndexChanged.connect(self._on_tech_changed)
-        tech_lay.addWidget(self.tech_combo, 1)
+        tech_lay.addWidget(self.tech_combo)
 
+        tech_btns = pya.QHBoxLayout()
         btn_browse = pya.QPushButton("Load JSON...")
         btn_browse.clicked.connect(self._browse_tech)
-        tech_lay.addWidget(btn_browse)
+        tech_btns.addWidget(btn_browse)
 
         btn_gen = pya.QPushButton("Generate from View...")
         btn_gen.setToolTip("Extract layer numbers & label layers from KLayout's active Layer Panel into a new tech JSON.")
         btn_gen.clicked.connect(self._generate_tech_from_view)
-        tech_lay.addWidget(btn_gen)
-        main.addWidget(tech_box)
+        tech_btns.addWidget(btn_gen)
+        tech_lay.addLayout(tech_btns)
+        left_lay.addWidget(tech_box)
 
         # --- Section 2: Terminal Selection ---
-        term_box = pya.QGroupBox("2. Terminals (Start A = High V, End B = 0 V)")
+        term_box = pya.QGroupBox("2. Terminals (Start A -> End B)")
         term_lay = pya.QVBoxLayout(term_box)
 
-        mode_row = pya.QHBoxLayout()
+        mode_grid = pya.QGridLayout()
         self.rb_labels = pya.QRadioButton("Pin Labels")
         self.rb_ruler = pya.QRadioButton("KLayout Ruler (R)")
         self.rb_select = pya.QRadioButton("Selected Shapes (2)")
         self.rb_markers = pya.QRadioButton("Marker Layers (1000/1001)")
         for rb in (self.rb_labels, self.rb_ruler, self.rb_select, self.rb_markers):
             rb.toggled.connect(self._on_mode_toggled)
-            mode_row.addWidget(rb)
+        mode_grid.addWidget(self.rb_labels, 0, 0)
+        mode_grid.addWidget(self.rb_ruler, 0, 1)
+        mode_grid.addWidget(self.rb_select, 1, 0)
+        mode_grid.addWidget(self.rb_markers, 1, 1)
 
         btn_refresh = pya.QPushButton("Refresh View")
         btn_refresh.setToolTip("Auto-refreshes when you draw/move rulers or change selection; click to force refresh.")
         btn_refresh.clicked.connect(lambda: self._refresh_from_view(auto_pick_mode=False))
-        mode_row.addWidget(btn_refresh)
-        term_lay.addLayout(mode_row)
+        mode_grid.addWidget(btn_refresh, 0, 2, 2, 1)
+        mode_grid.setColumnStretch(0, 1)
+        mode_grid.setColumnStretch(1, 1)
+        term_lay.addLayout(mode_grid)
 
         # Pin labels picker
         self.pin_widget = pya.QWidget()
@@ -439,20 +490,21 @@ class SeriesRDialog(pya.QDialog):
         self.pin_b_combo = pya.QComboBox()
         self.pin_b_combo.currentIndexChanged.connect(self._update_detected_terminal_layers)
         pin_grid.addWidget(self.pin_b_combo, 1, 1)
-        btn_swap_pins = pya.QPushButton("Swap A <-> B")
+        btn_swap_pins = pya.QPushButton("Swap")
         btn_swap_pins.clicked.connect(self._swap_pins)
         pin_grid.addWidget(btn_swap_pins, 0, 2, 2, 1)
+        pin_grid.setColumnStretch(1, 1)
         term_lay.addWidget(self.pin_widget)
 
         # Ruler picker
         self.ruler_widget = pya.QWidget()
         ruler_row = pya.QHBoxLayout(self.ruler_widget)
         ruler_row.setContentsMargins(0, 4, 0, 0)
-        ruler_row.addWidget(pya.QLabel("Active Ruler:"))
+        ruler_row.addWidget(pya.QLabel("Ruler:"))
         self.ruler_combo = pya.QComboBox()
         self.ruler_combo.currentIndexChanged.connect(self._update_detected_terminal_layers)
         ruler_row.addWidget(self.ruler_combo, 1)
-        btn_swap_ruler = pya.QPushButton("Swap Start <-> End")
+        btn_swap_ruler = pya.QPushButton("Swap A<->B")
         btn_swap_ruler.setToolTip("Reverse the active ruler's Start (A) and End (B) probe points.")
         btn_swap_ruler.clicked.connect(self._swap_ruler_endpoints)
         ruler_row.addWidget(btn_swap_ruler)
@@ -466,12 +518,22 @@ class SeriesRDialog(pya.QDialog):
         # Live detected layers banner
         self.probe_layers_label = pya.QLabel("")
         self.probe_layers_label.setWordWrap(True)
-        self.probe_layers_label.setStyleSheet("color: #1f4e79; background: #eef4fa; padding: 4px 6px; border-radius: 3px;")
+        self.probe_layers_label.setStyleSheet("color: #1f4e79; background: #eef4fa; padding: 6px 8px; border-radius: 4px;")
         term_lay.addWidget(self.probe_layers_label)
 
-        # Probe pad size & Start / End layer selectors
+        # Start / End layer selectors + Probe pad size
         opt_grid = pya.QGridLayout()
-        opt_grid.addWidget(pya.QLabel("Point Probe Size (um):"), 0, 0)
+        opt_grid.addWidget(pya.QLabel("Start Layer (A):"), 0, 0)
+        self.layer_a_combo = pya.QComboBox()
+        self.layer_a_combo.currentIndexChanged.connect(self._sync_run_ready)
+        opt_grid.addWidget(self.layer_a_combo, 0, 1)
+
+        opt_grid.addWidget(pya.QLabel("End Layer (B):"), 1, 0)
+        self.layer_b_combo = pya.QComboBox()
+        self.layer_b_combo.currentIndexChanged.connect(self._sync_run_ready)
+        opt_grid.addWidget(self.layer_b_combo, 1, 1)
+
+        opt_grid.addWidget(pya.QLabel("Point Probe Size (um):"), 2, 0)
         self.probe_spin = pya.QDoubleSpinBox()
         self.probe_spin.setRange(0.05, 10.0)
         self.probe_spin.setSingleStep(0.05)
@@ -479,59 +541,57 @@ class SeriesRDialog(pya.QDialog):
         self.probe_spin.setValue(0.30)
         self.probe_spin.setToolTip("Virtual contact pad size placed at Pin Label origins or Ruler endpoints.")
         self.probe_spin.valueChanged.connect(self._update_detected_terminal_layers)
-        opt_grid.addWidget(self.probe_spin, 0, 1)
-
-        opt_grid.addWidget(pya.QLabel("Start Layer (A):"), 0, 2)
-        self.layer_a_combo = pya.QComboBox()
-        self.layer_a_combo.currentIndexChanged.connect(self._sync_run_ready)
-        opt_grid.addWidget(self.layer_a_combo, 0, 3)
-
-        opt_grid.addWidget(pya.QLabel("End Layer (B):"), 1, 2)
-        self.layer_b_combo = pya.QComboBox()
-        self.layer_b_combo.currentIndexChanged.connect(self._sync_run_ready)
-        opt_grid.addWidget(self.layer_b_combo, 1, 3)
-        opt_grid.setColumnStretch(3, 1)
+        opt_grid.addWidget(self.probe_spin, 2, 1)
+        opt_grid.setColumnStretch(1, 1)
         term_lay.addLayout(opt_grid)
 
-        main.addWidget(term_box)
+        left_lay.addWidget(term_box)
 
         # --- Section 3: Solver Settings ---
-        sol_box = pya.QGroupBox("3. 2.5D FEM Solver Options")
-        sol_row = pya.QHBoxLayout(sol_box)
+        sol_box = pya.QGroupBox("3. 2.5D FEM Solver")
+        sol_lay = pya.QVBoxLayout(sol_box)
+        sol_grid = pya.QGridLayout()
 
-        sol_row.addWidget(pya.QLabel("Channels:"))
+        sol_grid.addWidget(pya.QLabel("Channels:"), 0, 0)
         self.chan_combo = pya.QComboBox()
         self.chan_combo.addItem("Both (NMOS + PMOS)", "both")
         self.chan_combo.addItem("NMOS Only (Pull-Down)", "nmos")
         self.chan_combo.addItem("PMOS Only (Pull-Up)", "pmos")
         self.chan_combo.addItem("Off (Passive Only)", "off")
-        sol_row.addWidget(self.chan_combo, 1)
+        sol_grid.addWidget(self.chan_combo, 0, 1, 1, 3)
 
-        sol_row.addWidget(pya.QLabel("Quality:"))
+        sol_grid.addWidget(pya.QLabel("Quality:"), 1, 0)
         self.mesh_preset_combo = pya.QComboBox()
         for lbl, val in _MESH_PRESETS:
             self.mesh_preset_combo.addItem(lbl, val)
         self.mesh_preset_combo.setCurrentIndex(1)  # Balanced (0.25 um)
         self.mesh_preset_combo.currentIndexChanged.connect(self._on_mesh_preset_changed)
-        sol_row.addWidget(self.mesh_preset_combo)
+        sol_grid.addWidget(self.mesh_preset_combo, 1, 1)
 
-        sol_row.addWidget(pya.QLabel("Mesh (um):"))
+        sol_grid.addWidget(pya.QLabel("Mesh (um):"), 1, 2)
         self.mesh_spin = pya.QDoubleSpinBox()
         self.mesh_spin.setRange(0.05, 5.0)
         self.mesh_spin.setSingleStep(0.05)
         self.mesh_spin.setDecimals(2)
         self.mesh_spin.setValue(DEFAULT_MESH_SIZE)
         self.mesh_spin.valueChanged.connect(self._on_mesh_spin_changed)
-        sol_row.addWidget(self.mesh_spin)
+        sol_grid.addWidget(self.mesh_spin, 1, 3)
+        sol_grid.setColumnStretch(1, 1)
+        sol_lay.addLayout(sol_grid)
 
         self.run_btn = pya.QPushButton("Extract Resistance")
-        self.run_btn.setStyleSheet("font-weight: bold; padding: 6px 14px;")
+        self.run_btn.setStyleSheet(
+            "QPushButton { background: #0969da; color: white; font-weight: bold; padding: 8px 14px; border-radius: 4px; }"
+            "QPushButton:hover { background: #0858b9; }"
+            "QPushButton:disabled { background: #94a3b8; color: #f1f5f9; }"
+        )
         self.run_btn.clicked.connect(self._run_extraction)
-        sol_row.addWidget(self.run_btn)
-        main.addWidget(sol_box)
+        sol_lay.addWidget(self.run_btn)
+        left_lay.addWidget(sol_box)
+        left_lay.addStretch(1)
 
-        # --- Section 4: Results & Current Density ---
-        res_box = pya.QGroupBox("4. Results, Current Density & EM Check")
+        # ==================== RIGHT PANE: RESULTS & ANALYSIS ====================
+        res_box = pya.QGroupBox("4. Results, Current Density && EM Check")
         res_lay = pya.QVBoxLayout(res_box)
 
         drive_row = pya.QHBoxLayout()
@@ -577,39 +637,93 @@ class SeriesRDialog(pya.QDialog):
         self.meta_label.setStyleSheet("color: #555;")
         res_lay.addWidget(self.meta_label)
 
+        # Tabbed Analysis Area
+        self.results_tabs = pya.QTabWidget(self)
+
+        # Tab 0: Breakdown & EM Check
+        tab_break = pya.QWidget(self.results_tabs)
+        self._tab_break = tab_break
+        tb_lay = pya.QVBoxLayout(tab_break)
+        tb_lay.setContentsMargins(6, 6, 6, 6)
+
         self.table = pya.QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels([
             "Layer / Element", "Resistance (ohm)", "Share (%)", "Power (mW)", "Peak Current Density", "EM Status"
         ])
         try:
             self.table.setEditTriggers(pya.QAbstractItemView.NoEditTriggers)
+            self.table.setAlternatingRowColors(True)
         except Exception:
             pass
         hdr = _qprop(self.table.horizontalHeader)
         hdr.setStretchLastSection(True)
-        self.table.setColumnWidth(0, 130)
-        self.table.setColumnWidth(1, 135)
-        self.table.setColumnWidth(2, 65)
-        self.table.setColumnWidth(3, 80)
+        self.table.setColumnWidth(0, 125)
+        self.table.setColumnWidth(1, 115)
+        self.table.setColumnWidth(2, 62)
+        self.table.setColumnWidth(3, 74)
         self.table.setColumnWidth(4, 155)
-        res_lay.addWidget(self.table, 1)
+        tb_lay.addWidget(self.table, 1)
 
         self.notes_label = pya.QLabel("")
         self.notes_label.setWordWrap(True)
-        self.notes_label.setStyleSheet("color: #8a4b00;")
-        res_lay.addWidget(self.notes_label)
+        self.notes_label.setStyleSheet("color: #8a4b00; background: #fffbeb; padding: 4px 6px; border-radius: 3px;")
+        self.notes_label.setVisible(False)
+        tb_lay.addWidget(self.notes_label)
+        self.results_tabs.addTab(tab_break, "Breakdown && EM Check")
 
+        # Tab 1: Embedded Voltage & Current Density Map
+        tab_map = pya.QWidget(self.results_tabs)
+        self._tab_map = tab_map
+        tm_lay = pya.QVBoxLayout(tab_map)
+        tm_lay.setContentsMargins(6, 6, 6, 6)
+
+        map_bar = pya.QHBoxLayout()
+        map_bar.addWidget(pya.QLabel("Layer:"))
+        self.map_layer_combo = pya.QComboBox()
+        self.map_layer_combo.currentIndexChanged.connect(self._update_embedded_map)
+        map_bar.addWidget(self.map_layer_combo, 1)
+
+        map_bar.addWidget(pya.QLabel("Metric:"))
+        self.map_metric_combo = pya.QComboBox()
+        self.map_metric_combo.addItem("Sheet Current Density (mA/um)", "sheet_j")
+        self.map_metric_combo.addItem("Volume Current Density (mA/um^2)", "vol_j")
+        self.map_metric_combo.addItem("Joule Power Density (log10)", "power")
+        self.map_metric_combo.currentIndexChanged.connect(self._update_embedded_map)
+        map_bar.addWidget(self.map_metric_combo)
+
+        self.map_arrows_chk = pya.QCheckBox("Flow Arrows")
+        self.map_arrows_chk.setChecked(True)
+        self.map_arrows_chk.toggled.connect(self._update_embedded_map)
+        map_bar.addWidget(self.map_arrows_chk)
+
+        self.btn_save_map = pya.QPushButton("Save PNG...")
+        self.btn_save_map.setEnabled(False)
+        self.btn_save_map.clicked.connect(self._save_embedded_map)
+        map_bar.addWidget(self.btn_save_map)
+        tm_lay.addLayout(map_bar)
+
+        self.map_img_label = pya.QLabel("Run an extraction to view the 2D Voltage && Current Density map.")
+        self.map_img_label.setAlignment(pya.Qt.AlignCenter)
+        self.map_img_label.setMinimumHeight(340)
+        tm_lay.addWidget(self.map_img_label, 1)
+        self.results_tabs.addTab(tab_map, "Voltage && Current Density Map")
+
+        self.results_tabs.currentChanged.connect(self._on_tab_changed)
+        res_lay.addWidget(self.results_tabs, 1)
+
+        # Bottom Action Bar
         btn_row = pya.QHBoxLayout()
-        self.btn_plot = pya.QPushButton("Voltage && Current Density Map...")
-        self.btn_plot.setEnabled(False)
-        self.btn_plot.clicked.connect(self._show_hotspot_map)
-        btn_row.addWidget(self.btn_plot)
-
         self.btn_rdb = pya.QPushButton("Show Hotspots on Layout")
         self.btn_rdb.setEnabled(False)
         self.btn_rdb.setToolTip("Open top EM/current-density hotspots in KLayout's Marker Browser (non-destructive, click to zoom).")
         self.btn_rdb.clicked.connect(self._show_hotspots_on_layout)
         btn_row.addWidget(self.btn_rdb)
+
+        self.btn_plot = pya.QPushButton("Pop Out Map...")
+        self.btn_plot.setEnabled(False)
+        self.btn_plot.setToolTip("Open the Voltage & Current Density Map in a separate larger window.")
+        self.btn_plot.clicked.connect(self._show_hotspot_map)
+        btn_row.addWidget(self.btn_plot)
 
         self.btn_copy = pya.QPushButton("Copy Report")
         self.btn_copy.setEnabled(False)
@@ -622,7 +736,7 @@ class SeriesRDialog(pya.QDialog):
         btn_row.addWidget(self.btn_csv)
         res_lay.addLayout(btn_row)
 
-        main.addWidget(res_box, 1)
+        right_lay.addWidget(res_box, 1)
 
     # ---------------- Preferences & View Event Hooks ---------------------
     def _collect_prefs(self):
@@ -1159,6 +1273,7 @@ class SeriesRDialog(pya.QDialog):
             self.kpi_total_s.setText(" ")
             self.meta_label.setText("Error: %s" % e)
             self.notes_label.setText("")
+            self.notes_label.setVisible(False)
             print("SeriesR Error:", e)
 
     def _refresh_result_display(self):
@@ -1170,6 +1285,65 @@ class SeriesRDialog(pya.QDialog):
                         _ACTIVE_PLOT_DIALOG.set_drive(**self._current_drive_kwargs())
                 except Exception:
                     pass
+
+    def _populate_map_layers(self, res):
+        prev_layer = self.map_layer_combo.itemData(_qprop(self.map_layer_combo.currentIndex))
+        plot_layers = _ordered_plot_layers(res)
+        self.map_layer_combo.blockSignals(True)
+        self.map_layer_combo.clear()
+        for lname in plot_layers:
+            r_l = res.breakdown.get(lname, 0.0)
+            self.map_layer_combo.addItem(
+                "%s  (%.4g ohm, %.1f%%)" % (lname, r_l, 100.0 * r_l / res.r_total),
+                lname,
+            )
+        if prev_layer and _combo_select_data(self.map_layer_combo, prev_layer):
+            pass
+        elif plot_layers:
+            self.map_layer_combo.setCurrentIndex(0)
+        self.map_layer_combo.blockSignals(False)
+
+    def _on_tab_changed(self, idx):
+        if idx == 1 and self.last_result is not None:
+            self._update_embedded_map()
+
+    def _update_embedded_map(self):
+        if self.last_result is None:
+            return
+        if _qprop(self.results_tabs.currentIndex) != 1:
+            return
+        idx = _qprop(self.map_layer_combo.currentIndex)
+        if idx < 0:
+            self.map_img_label.setText("No meshed conductor layers available to plot.")
+            return
+        lname = self.map_layer_combo.itemData(idx)
+        metric = self.map_metric_combo.itemData(_qprop(self.map_metric_combo.currentIndex)) or "sheet_j"
+        arrows = bool(_qprop(self.map_arrows_chk.isChecked))
+        drv = self._current_drive_kwargs()
+        try:
+            render_hotspot_png(
+                self.last_result, lname, self._embedded_map_png,
+                metric=metric,
+                drive_voltage_v=drv["drive_voltage_v"],
+                drive_current_ma=drv["drive_current_ma"],
+                show_arrows=arrows,
+            )
+            pix = pya.QPixmap(self._embedded_map_png)
+            w = max(620, _qprop(self.map_img_label.width) - 12)
+            h = max(340, _qprop(self.map_img_label.height) - 12)
+            self.map_img_label.setPixmap(pix.scaled(w, h, pya.Qt.KeepAspectRatio, pya.Qt.SmoothTransformation))
+        except Exception as e:
+            self.map_img_label.setText("Plot error: %s" % e)
+
+    def _save_embedded_map(self):
+        if not os.path.isfile(self._embedded_map_png):
+            return
+        dest = pya.QFileDialog.getSaveFileName(self, "Save Map", "series_r_current_density.png", "PNG Images (*.png)")
+        if isinstance(dest, tuple):
+            dest = dest[0]
+        if dest:
+            with open(self._embedded_map_png, "rb") as src, open(dest, "wb") as dst:
+                dst.write(src.read())
 
     @staticmethod
     def _delta_str(cur, base):
@@ -1284,7 +1458,14 @@ class SeriesRDialog(pya.QDialog):
         for lg in res.logs:
             if lg.startswith("Note:"):
                 notes.append(lg)
-        self.notes_label.setText("\n".join(notes))
+        notes_txt = "\n".join(notes)
+        self.notes_label.setText(notes_txt)
+        self.notes_label.setVisible(bool(notes_txt))
+
+        self._populate_map_layers(res)
+        self.btn_save_map.setEnabled(bool(_qprop(self.map_layer_combo.count)))
+        if _qprop(self.results_tabs.currentIndex) == 1:
+            self._update_embedded_map()
 
         self.btn_pin_base.setEnabled(True)
         self.btn_plot.setEnabled(True)
@@ -1308,8 +1489,10 @@ class SeriesRDialog(pya.QDialog):
                 "Loaded %d hotspot markers into KLayout Marker Browser (%d EM FAIL, %d EM WARN). Click any item to zoom."
                 % (counts["total_items"], counts["em_fails"], counts["em_warns"])
             )
+            self.notes_label.setVisible(True)
         except Exception as e:
             self.notes_label.setText("Marker Browser error: %s" % e)
+            self.notes_label.setVisible(True)
 
     def _show_hotspot_map(self):
         global _ACTIVE_PLOT_DIALOG
@@ -1330,8 +1513,10 @@ class SeriesRDialog(pya.QDialog):
         try:
             pya.QApplication.clipboard().setText(text)
             self.notes_label.setText("Copied report to clipboard.")
+            self.notes_label.setVisible(True)
         except Exception as e:
             self.notes_label.setText("Clipboard error: %s" % e)
+            self.notes_label.setVisible(True)
 
     def _export_report(self):
         if self.last_result is None:
@@ -1352,6 +1537,7 @@ class SeriesRDialog(pya.QDialog):
             with open(dest, "w", encoding="utf-8") as f:
                 f.write(self.last_result.to_csv(**drv) + "\n")
         self.notes_label.setText("Exported report to %s" % dest)
+        self.notes_label.setVisible(True)
 
 
 def show_dialog():
