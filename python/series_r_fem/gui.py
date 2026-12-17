@@ -40,6 +40,7 @@ from .klayout_io import (
     match_tech_for_cellview,
     scaffold_tech_from_view,
 )
+from .rdb_export import show_hotspots_in_view
 from .solver import DEFAULT_MESH_SIZE, DEFAULT_TECH, extract, get_region
 
 
@@ -372,6 +373,7 @@ class SeriesRDialog(pya.QDialog):
         self._cached_priority = []
         self._refreshing = False
         self._hooked_view = None
+        self._rdb_index = None
 
         self._build_ui()
         self._load_tech_list()
@@ -602,6 +604,12 @@ class SeriesRDialog(pya.QDialog):
         self.btn_plot.setEnabled(False)
         self.btn_plot.clicked.connect(self._show_hotspot_map)
         btn_row.addWidget(self.btn_plot)
+
+        self.btn_rdb = pya.QPushButton("Show Hotspots on Layout")
+        self.btn_rdb.setEnabled(False)
+        self.btn_rdb.setToolTip("Open top EM/current-density hotspots in KLayout's Marker Browser (non-destructive, click to zoom).")
+        self.btn_rdb.clicked.connect(self._show_hotspots_on_layout)
+        btn_row.addWidget(self.btn_rdb)
 
         self.btn_copy = pya.QPushButton("Copy Report")
         self.btn_copy.setEnabled(False)
@@ -1280,10 +1288,28 @@ class SeriesRDialog(pya.QDialog):
 
         self.btn_pin_base.setEnabled(True)
         self.btn_plot.setEnabled(True)
+        self.btn_rdb.setEnabled(True)
         self.btn_copy.setEnabled(True)
         self.btn_csv.setEnabled(True)
         if print_console:
             print(res.format_report(**drv))
+
+    def _show_hotspots_on_layout(self):
+        if self.last_result is None:
+            return
+        try:
+            view, cv = self._active_view_cv()
+            self._rdb_index, counts = show_hotspots_in_view(
+                view, cv, self.last_result,
+                prev_rdb_idx=self._rdb_index,
+                **self._current_drive_kwargs()
+            )
+            self.notes_label.setText(
+                "Loaded %d hotspot markers into KLayout Marker Browser (%d EM FAIL, %d EM WARN). Click any item to zoom."
+                % (counts["total_items"], counts["em_fails"], counts["em_warns"])
+            )
+        except Exception as e:
+            self.notes_label.setText("Marker Browser error: %s" % e)
 
     def _show_hotspot_map(self):
         global _ACTIVE_PLOT_DIALOG

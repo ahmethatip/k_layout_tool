@@ -35,6 +35,7 @@ from series_r_fem.klayout_io import (
     make_point_probe_region,
 )
 from series_r_fem.gui import render_hotspot_png
+from series_r_fem.rdb_export import build_hotspot_rdb, extract_hotspots
 from series_r_fem.cli import run_cli
 
 
@@ -313,6 +314,35 @@ def run_all_tests():
     report.append(
         f"PASS Test 9 (Parasitic R, EM status & Tips): ParaR={r_para_pu:.2f} ohm, "
         f"EM=OK/WARN/FAIL, Tips={len(res_sp.tips)}+{len(res_st.tips)}"
+    )
+
+    # 10. On-canvas Marker Database (RDB) Hotspot extraction, .lyrdb save, and CLI --rdb
+    hs = extract_hotspots(res_pu, drive_current_ma=1.5, top_k=5)
+    assert hs["metal_hotspots"], "Expected metal hotspots"
+    assert hs["via_hotspots"], "Expected via hotspots"
+    assert hs["em_fails"], "Expected EM_FAIL items at 1.5 mA"
+
+    rdb, counts = build_hotspot_rdb(res_pu, top_i.name, drive_current_ma=1.5, top_k=5)
+    assert counts["em_fails"] >= 1 and counts["metal_hotspots"] >= 1 and counts["via_hotspots"] >= 1 and counts["probes"] == 2
+
+    with tempfile.TemporaryDirectory() as td:
+        rdb_path = os.path.join(td, "hotspots.lyrdb")
+        rdb.save(rdb_path)
+        assert os.path.isfile(rdb_path) and os.path.getsize(rdb_path) > 500
+        with open(rdb_path, "r", encoding="utf-8") as f:
+            xml_txt = f.read()
+        for tag in ("EM_FAIL", "Metal_Hotspots", "Via_Hotspots", "Probes"):
+            assert tag in xml_txt, f"Missing RDB category {tag}"
+
+        gds_path = os.path.join(td, "inv.gds")
+        cli_rdb = os.path.join(td, "cli_hotspots.lyrdb")
+        ly_i.write(gds_path)
+        rc = run_cli([gds_path, "--pin-a", "VDD", "--pin-b", "OUT", "--channel", "pmos", "--current-ma", "1.5", "--rdb", cli_rdb])
+        assert rc == 0 and os.path.isfile(cli_rdb) and os.path.getsize(cli_rdb) > 500
+
+    report.append(
+        f"PASS Test 10 (RDB Hotspot Overlay & CLI --rdb): items={counts['total_items']} "
+        f"(FAIL={counts['em_fails']}, Metal={counts['metal_hotspots']}, Via={counts['via_hotspots']})"
     )
 
     return report

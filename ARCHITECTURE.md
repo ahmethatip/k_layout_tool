@@ -51,6 +51,7 @@ This handles single cuts, duplicate cuts, and multi-cut bar/slotted vias uniform
   $$R_c = \frac{P_c}{I_{\text{total}}^2} = \frac{P_c}{P_{\text{total}}^2}$$
 - On each triangle $T$, the sheet current density is $\mathbf{K}_T = -\frac{\Delta V_{\text{drive}}}{R_{\square,k}} \nabla V_T$ ($\text{mA}/\mu\text{m}$), and volume current density is $|\mathbf{J}_T| = |\mathbf{K}_T| / t_k$ ($\text{mA}/\mu\text{m}^2$) when `thickness_um` is provided. Each via/contact polygon reports current per nominal cut $I_{\text{poly}} / (A / A_{\text{nom}})$ ($\text{mA}/\text{cut}$).
 - `ExtractionResult` also computes `parasitic_r()` (excluding active transistor channels), `em_utilization(cat, scale)` (`OK` < 70%, `WARN` 70–100%, `FAIL` > 100% against `em_limit_ma_per_um` / `em_limit_ma_per_cut`), and context-aware `tips` (same-polygon probes and simultaneous NMOS+PMOS shoot-through).
+- `python/series_r_fem/rdb_export.py` extracts spatially suppressed top-$k$ metal triangles (`DPolygon`) and via cuts (`DBox`) into a `pya.ReportDatabase` (`EM_FAIL`, `EM_WARN`, `Metal_Hotspots`, `Via_Hotspots`, `Probes`) loaded non-destructively into KLayout's Marker Browser (`view.add_rdb` + `view.show_rdb`) or saved as `.lyrdb`.
 - A built-in self-check warns if nodal input current $I_{\text{in}} = \sum_{i \in A} (KV)_i$ differs from $P_{\text{total}}$ by $> 0.1\%$, or if a terminal overlaps $>1$ disconnected polygon on its attached layer.
 
 ---

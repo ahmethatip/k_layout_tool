@@ -18,6 +18,7 @@ Built entirely on KLayout's native C++ Constrained Delaunay Triangulation (`Regi
 - **Context-Aware Engineering Tips** — detects accidental same-polygon metal-only probes and simultaneous NMOS+PMOS shoot-through paths.
 - **CMOS Channel Modes & Quality Presets** — `Both`, `NMOS Only`, `PMOS Only`, `Off (Passive Only)` plus `Fast` / `Balanced` / `High Precision` / `Custom` mesh presets (settings remembered across sessions).
 - **Technology-Agnostic & PDK Auto-Extract** — auto-matches KLayout's active technology to `tech/*.json`, plus a **"Generate from View..."** button that extracts layer numbers and label layers straight from KLayout's Layer Panel for any new PDK.
+- **On-Canvas KLayout Marker Browser (`Show Hotspots on Layout`)** — exports top spatially distinct current-density peaks, overloaded vias/contacts, `EM_FAIL` / `EM_WARN` violations, and probe boxes into KLayout's non-destructive Marker Browser (click any marker to zoom straight to the GDS spot; also supported via CLI `--rdb`).
 - **Voltage & Current-Density Map** — 1-click 2D visualization of potential $V(x,y)$ with current-flow arrows and sheet/volume current density or Joule hotspot maps per layer, plus CSV/JSON export.
 
 ---
@@ -55,7 +56,7 @@ Then **restart KLayout** and launch from:
    - **Two specific shapes**: `Shift+Click` Shape A and Shape B, click **Refresh View**, and click **Extract Resistance**.
 4. Check the live **`Layers under Start (A) / End (B)`** banner and optionally pick a specific **`Start Layer (A)`** or **`End Layer (B)`** (for example, to probe `Metal1` instead of `Metal2` underneath a ruler tip).
 5. Pick **Channels** (`NMOS Only`, `PMOS Only`, `Both`, or `Off`) and **Quality** (`Fast` / `Balanced` / `High Precision`), then click **Extract Resistance**.
-6. Inspect the 4 KPI cards (`Total R`, `Parasitic R`, `Peak Metal J`, `Worst Via / Cut`), adjust **Drive Stimulus** (`dV` or `I`), click **Pin as Baseline** before editing your layout to track `%` deltas, or open **Voltage & Current Density Map...** / **Export CSV / JSON...**.
+6. Inspect the 4 KPI cards (`Total R`, `Parasitic R`, `Peak Metal J`, `Worst Via / Cut`), adjust **Drive Stimulus** (`dV` or `I`), click **Pin as Baseline** before editing your layout to track `%` deltas, click **Show Hotspots on Layout** to jump straight to EM/current hotspots in KLayout's Marker Browser, or open **Voltage & Current Density Map...** / **Export CSV / JSON...**.
 
 ---
 
@@ -64,7 +65,7 @@ Then **restart KLayout** and launch from:
 ### Using KLayout's bundled Python (no `pip install` needed)
 ```powershell
 klayout_app.exe -b -r series_r_extract.py -rd gds=inverter.gds -rd pin_a=VDD -rd pin_b=OUT -rd channel=pmos
-klayout_app.exe -b -r series_r_extract.py -rd gds=transistor.gds -rd mesh=0.15 -rd current_ma=10 -rd json_out=report.json
+klayout_app.exe -b -r series_r_extract.py -rd gds=transistor.gds -rd mesh=0.15 -rd current_ma=10 -rd json_out=report.json -rd rdb_out=hotspots.lyrdb
 ```
 
 ### Using standalone Python (`pip install klayout numpy scipy`)
@@ -96,6 +97,7 @@ See [tech/tech_gf180mcu.json](tech/tech_gf180mcu.json) and [tech/tech_sky130.jso
 │   ├── solver.py                  # Core 2.5D Conforming Triangular FEM engine
 │   ├── klayout_io.py              # Pin labels, rulers, selection & KLayout tech extractor
 │   ├── gui.py                     # Native KLayout Qt dialog & Voltage/Hotspot viewer
+│   ├── rdb_export.py              # Non-destructive KLayout Marker Database (.lyrdb) hotspots
 │   └── cli.py                     # Batch CLI interface
 └── tests/test_suite.py            # Automated accuracy & feature verification suite
 ```

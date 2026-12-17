@@ -23,6 +23,7 @@ from .klayout_io import (
     load_tech_file,
     make_point_probe_region,
 )
+from .rdb_export import build_hotspot_rdb
 from .solver import DEFAULT_MESH_SIZE, DEFAULT_TECH, extract
 
 
@@ -42,6 +43,7 @@ def run_cli(argv=None, klayout_globals=None):
     drive_i_ma = float(kg.get("current_ma")) if "current_ma" in kg else None
     out_json = kg.get("json_out")
     out_csv = kg.get("csv_out")
+    out_rdb = kg.get("rdb_out")
 
     args = list(sys.argv[1:] if argv is None else argv)
     i = 0
@@ -75,6 +77,8 @@ def run_cli(argv=None, klayout_globals=None):
             out_json = args[i + 1]; i += 2
         elif a == "--csv" and i + 1 < len(args):
             out_csv = args[i + 1]; i += 2
+        elif a == "--rdb" and i + 1 < len(args):
+            out_rdb = args[i + 1]; i += 2
         elif not a.startswith("-") and gds_path is None:
             gds_path = a; i += 1
         else:
@@ -96,7 +100,8 @@ def run_cli(argv=None, klayout_globals=None):
             "  --current-ma <mA>         Applied drive current in mA (overrides --voltage)\n"
             "  --cell <NAME>             Cell name (default: top cell)\n"
             "  --json <out.json>         Write JSON report\n"
-            "  --csv <out.csv>           Write CSV report"
+            "  --csv <out.csv>           Write CSV report\n"
+            "  --rdb <out.lyrdb>         Write KLayout Marker Database hotspot report"
         )
         return 1
 
@@ -151,4 +156,7 @@ def run_cli(argv=None, klayout_globals=None):
     if out_csv:
         with open(out_csv, "w", encoding="utf-8") as f:
             f.write(res.to_csv(**drv_kwargs) + "\n")
+    if out_rdb:
+        rdb, _ = build_hotspot_rdb(res, top.name, **drv_kwargs)
+        rdb.save(out_rdb)
     return 0

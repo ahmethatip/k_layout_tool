@@ -120,6 +120,9 @@ class ExtractionResult:
     channel_layers: list = field(default_factory=list)
     em_limits: dict = field(default_factory=dict)
     tips: list = field(default_factory=list)
+    via_hotspots_1v: list = field(default_factory=list)
+    term_a_bbox_um: object = None
+    term_b_bbox_um: object = None
 
     def parasitic_r(self):
         """Return total series resistance excluding transistor channel layers."""
@@ -1042,7 +1045,9 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
                         poly_q_records.append((g_q, nodes, weights))
                         linked_any = True
                     if linked_any:
-                        via_poly_records.append((vname, n_cuts, poly_q_records))
+                        pb = poly.bbox()
+                        bbox_um = (pb.left * dbu, pb.bottom * dbu, pb.right * dbu, pb.top * dbu)
+                        via_poly_records.append((vname, n_cuts, bbox_um, poly_q_records))
                     else:
                         missed_vias += 1
 
@@ -1144,14 +1149,22 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
             layer_thickness_um[cname] = mesh.thickness_um
 
     peak_via_i_1v = {}
-    for vname, n_cuts, qlist in via_poly_records:
+    via_hotspots_1v = []
+    for vname, n_cuts, bbox_um, qlist in via_poly_records:
         i_poly_ma = 1000.0 * sum(
             g_q * abs(sum(w * V[n] for n, w in zip(nodes, weights)))
             for g_q, nodes, weights in qlist
         )
         i_per_cut_ma = i_poly_ma / n_cuts
+        via_hotspots_1v.append((vname, float(i_per_cut_ma), float(n_cuts), bbox_um))
         if i_per_cut_ma > peak_via_i_1v.get(vname, 0.0):
             peak_via_i_1v[vname] = float(i_per_cut_ma)
+    via_hotspots_1v.sort(key=lambda t: -t[1])
+
+    ta_b = term_a.bbox()
+    tb_b = term_b.bbox()
+    term_a_bbox_um = (ta_b.left * dbu, ta_b.bottom * dbu, ta_b.right * dbu, ta_b.top * dbu)
+    term_b_bbox_um = (tb_b.left * dbu, tb_b.bottom * dbu, tb_b.right * dbu, tb_b.top * dbu)
 
     if p_interface / p_total > 1e-3:
         emit_warn("Warning: co-planar interface penalty loss is %.2f%% (consider smaller mesh size)."
@@ -1234,6 +1247,9 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
         channel_layers=channel_layers,
         em_limits=em_limits,
         tips=tips,
+        via_hotspots_1v=via_hotspots_1v,
+        term_a_bbox_um=term_a_bbox_um,
+        term_b_bbox_um=term_b_bbox_um,
     )
 
 
