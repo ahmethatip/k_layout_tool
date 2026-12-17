@@ -89,6 +89,7 @@
       "expr": "POLY - SAB",
       "rsh": 6.8,
       "thickness_um": 0.20,
+      "em_limit_ma_per_um": 0.4,
       "mesh_scale": 1.0
     },
     {
@@ -97,6 +98,7 @@
       "expr": "POLY & SAB",
       "rsh": 310.0,
       "thickness_um": 0.20,
+      "em_limit_ma_per_um": 0.4,
       "mesh_scale": 1.0
     },
     {
@@ -105,6 +107,7 @@
       "expr": "Metal1",
       "rsh": 0.090,
       "thickness_um": 0.55,
+      "em_limit_ma_per_um": 1.0,
       "mesh_scale": 1.2
     },
     {
@@ -113,6 +116,7 @@
       "expr": "Metal2",
       "rsh": 0.090,
       "thickness_um": 0.55,
+      "em_limit_ma_per_um": 1.0,
       "mesh_scale": 1.8
     },
     {
@@ -121,6 +125,7 @@
       "expr": "Metal3",
       "rsh": 0.090,
       "thickness_um": 0.55,
+      "em_limit_ma_per_um": 1.0,
       "mesh_scale": 2.5
     },
     {
@@ -129,6 +134,7 @@
       "expr": "Metal4",
       "rsh": 0.090,
       "thickness_um": 0.55,
+      "em_limit_ma_per_um": 1.0,
       "mesh_scale": 3.0
     },
     {
@@ -137,6 +143,7 @@
       "expr": "Metal5",
       "rsh": 0.090,
       "thickness_um": 0.55,
+      "em_limit_ma_per_um": 1.0,
       "mesh_scale": 3.5
     },
     {
@@ -145,6 +152,7 @@
       "expr": "MetalTop",
       "rsh": 0.040,
       "thickness_um": 0.90,
+      "em_limit_ma_per_um": 2.0,
       "mesh_scale": 4.0
     }
   ],
@@ -155,7 +163,8 @@
       "bottom": ["N+ diffusion", "N+ diff (unsal)"],
       "top": ["Metal1"],
       "r_via": 6.3,
-      "nominal_area": 0.0484
+      "nominal_area": 0.0484,
+      "em_limit_ma_per_cut": 0.15
     },
     {
       "name": "Contacts (P+)",
@@ -163,7 +172,8 @@
       "bottom": ["P+ diffusion", "P+ diff (unsal)"],
       "top": ["Metal1"],
       "r_via": 5.2,
-      "nominal_area": 0.0484
+      "nominal_area": 0.0484,
+      "em_limit_ma_per_cut": 0.15
     },
     {
       "name": "Contacts (Poly)",
@@ -171,7 +181,8 @@
       "bottom": ["Poly2", "Poly2 (unsal)"],
       "top": ["Metal1"],
       "r_via": 5.9,
-      "nominal_area": 0.0484
+      "nominal_area": 0.0484,
+      "em_limit_ma_per_cut": 0.15
     },
     {
       "name": "Via1",
@@ -179,7 +190,8 @@
       "bottom": ["Metal1"],
       "top": ["Metal2", "Metal3", "Metal4", "Metal5", "MetalTop"],
       "r_via": 4.5,
-      "nominal_area": 0.0676
+      "nominal_area": 0.0676,
+      "em_limit_ma_per_cut": 0.25
     },
     {
       "name": "Via2",
@@ -187,7 +199,8 @@
       "bottom": ["Metal2"],
       "top": ["Metal3", "Metal4", "Metal5", "MetalTop"],
       "r_via": 4.5,
-      "nominal_area": 0.0676
+      "nominal_area": 0.0676,
+      "em_limit_ma_per_cut": 0.25
     },
     {
       "name": "Via3",
@@ -195,7 +208,8 @@
       "bottom": ["Metal3"],
       "top": ["Metal4", "Metal5", "MetalTop"],
       "r_via": 4.5,
-      "nominal_area": 0.0676
+      "nominal_area": 0.0676,
+      "em_limit_ma_per_cut": 0.25
     },
     {
       "name": "Via4",
@@ -203,7 +217,8 @@
       "bottom": ["Metal4"],
       "top": ["Metal5", "MetalTop"],
       "r_via": 4.5,
-      "nominal_area": 0.0676
+      "nominal_area": 0.0676,
+      "em_limit_ma_per_cut": 0.25
     },
     {
       "name": "Via5",
@@ -211,7 +226,8 @@
       "bottom": ["Metal5"],
       "top": ["MetalTop"],
       "r_via": 4.5,
-      "nominal_area": 0.0676
+      "nominal_area": 0.0676,
+      "em_limit_ma_per_cut": 0.25
     }
   ],
   "terminal_priority": [

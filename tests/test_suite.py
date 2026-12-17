@@ -271,6 +271,50 @@ def run_all_tests():
         f"J={j_peak_10ma:.3f} mA/um^2, Via1={i_cut_9ma:.3f} mA/cut, hits={hits_sd}"
     )
 
+    # 9. Parasitic R, EM Pass/Warn/Fail utilization, and Context-Aware Diagnostic Tips
+    # 9a. Parasitic R excludes PMOS channel on inverter pull-up
+    r_para_pu = res_pu.parasitic_r()
+    expected_para = sum(r for c, r in res_pu.breakdown.items() if c != "PMOS channel")
+    assert abs(r_para_pu - expected_para) < 1e-9
+    assert abs(r_para_pu - (res_pu.r_total - res_pu.breakdown["PMOS channel"])) < 0.01 * res_pu.r_total
+    assert r_para_pu < 20.0, f"Unexpected parasitic R: {r_para_pu}"
+
+    # 9b. EM status thresholds on Metal2 bar (limit = 1.0 mA/um, W=2 um):
+    # I=1.0 mA -> 0.5 mA/um (50% OK); I=1.6 mA -> 0.8 mA/um (80% WARN); I=2.5 mA -> 1.25 mA/um (125% FAIL)
+    for i_ma, expected_stat in ((1.0, "OK"), (1.6, "WARN"), (2.5, "FAIL")):
+        _, _, sc = res_b.drive_scale(drive_current_ma=i_ma)
+        _, _, st = res_b.em_utilization("Metal2", sc)
+        assert st == expected_stat, f"Metal2 at {i_ma} mA expected {expected_stat}, got {st}"
+
+    # 9c. EM status on 3x Bar Via1 (limit = 0.25 mA/cut): I=0.9 mA -> 0.3 mA/cut (120% FAIL)
+    _, _, sc_v = res_v.drive_scale(drive_current_ma=0.9)
+    _, _, st_v = res_v.em_utilization("Via1", sc_v)
+    assert st_v == "FAIL", f"Via1 at 0.9 mA expected FAIL, got {st_v}"
+
+    # 9d. Same-polygon diagnostic tip when both probes sit on one Metal2 bar with channel_mode="both"
+    ly_sp, top_sp = new_layout()
+    m2_sp, ta_sp, tb_sp = lay(ly_sp, 36), lay(ly_sp, 1000), lay(ly_sp, 1001)
+    top_sp.shapes(m2_sp).insert(pya.Box(um(0), um(0), um(10), um(2)))
+    top_sp.shapes(ta_sp).insert(pya.Box(um(0.5), um(0.5), um(1.0), um(1.5)))
+    top_sp.shapes(tb_sp).insert(pya.Box(um(8.0), um(0.5), um(8.5), um(1.5)))
+    res_sp = extract(ly_sp, top_sp, mesh_size=0.35, channel_mode="both")
+    assert any("same Metal2 polygon" in t for t in res_sp.tips), f"Expected same-polygon tip, got {res_sp.tips}"
+
+    # 9e. Shoot-through diagnostic tip on inverter VDD -> VSS with channel_mode="both"
+    p_vdd, p_vss = pin_map["VDD"], pin_map["VSS"]
+    res_st = extract(
+        ly_i, top_i, tech=DEFAULT_TECH, mesh_size=0.25, channel_mode="both",
+        term_a_region=make_point_probe_region(p_vdd.x_um, p_vdd.y_um, 0.30, ly_i.dbu),
+        term_b_region=make_point_probe_region(p_vss.x_um, p_vss.y_um, 0.30, ly_i.dbu),
+        attach_a=p_vdd.conductor, attach_b=p_vss.conductor,
+    )
+    assert any("NMOS and PMOS channels conducted simultaneously" in t for t in res_st.tips), f"Expected shoot-through tip, got {res_st.tips}"
+
+    report.append(
+        f"PASS Test 9 (Parasitic R, EM status & Tips): ParaR={r_para_pu:.2f} ohm, "
+        f"EM=OK/WARN/FAIL, Tips={len(res_sp.tips)}+{len(res_st.tips)}"
+    )
+
     return report
 
 

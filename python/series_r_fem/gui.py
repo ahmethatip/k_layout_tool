@@ -2,15 +2,17 @@
 Interactive KLayout GUI (native pya.QDialog) + Matplotlib Voltage / Current-Density viewer.
 
 Features:
-  - Modeless floating window so you can draw/move KLayout rulers or change
-    selections in the layout canvas and click Refresh -> Extract immediately.
+  - Modeless floating window that auto-refreshes live on KLayout ruler,
+    selection, and active cellview events.
   - 4 terminal modes: Pin Labels, KLayout Ruler (R), Selected Shapes, Marker Layers.
   - Live Start/End layer detection under probes with explicit Start/End Layer pickers
-    and Swap Start <-> End for rulers.
+    and Swap Start <-> End for rulers, plus upfront validation disabling invalid clicks.
   - Channel Mode selector: Both / NMOS only / PMOS only / Off (Passive).
-  - Live Drive Stimulus (Voltage dV or Current I) for Power & Current Density (mA/um, mA/um^2, mA/cut).
-  - Auto-matches active KLayout PDK technology + 1-click "Generate Tech JSON from View".
-  - Copy summary, Export CSV/JSON, and Voltage + Current-Density / Hotspot Map.
+  - Mesh Quality Presets (Fast / Balanced / High Precision / Custom).
+  - 4 scannable KPI cards (Total R, Parasitic R, Peak Metal J, Worst Via / Cut).
+  - Pin as Baseline (A/B comparison with % deltas) + 6-column read-only results table
+    with EM traffic-light status badges (OK / WARN / FAIL).
+  - Context-aware diagnostic tips & preferences persisted across sessions.
 """
 
 import json
@@ -45,6 +47,15 @@ from .solver import DEFAULT_MESH_SIZE, DEFAULT_TECH, extract, get_region
 _ACTIVE_DIALOG = None
 _ACTIVE_PLOT_DIALOG = None
 
+_PREFS_PATH = os.path.expanduser("~/.klayout_series_r_prefs.json")
+
+_MESH_PRESETS = [
+    ("Fast (0.35 um)", 0.35),
+    ("Balanced (0.25 um)", 0.25),
+    ("High Precision (0.12 um)", 0.12),
+    ("Custom", None),
+]
+
 
 def _qprop(val):
     """Handle KLayout pya properties that may be exposed either as attributes or callables."""
@@ -59,6 +70,48 @@ def _combo_select_data(combo, target):
             combo.setCurrentIndex(i)
             return True
     return False
+
+
+def _load_prefs():
+    try:
+        if os.path.isfile(_PREFS_PATH):
+            with open(_PREFS_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data if isinstance(data, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_prefs(data):
+    try:
+        with open(_PREFS_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+    except Exception:
+        pass
+
+
+def _make_kpi_card(title, default_val="--"):
+    """Build a compact scannable KPI card widget returning (frame, val_label, sub_label)."""
+    frame = pya.QFrame()
+    frame.setStyleSheet(
+        "QFrame { background: #f8fafc; border: 1px solid #d0d7de; border-radius: 5px; }"
+    )
+    lay = pya.QVBoxLayout(frame)
+    lay.setContentsMargins(8, 6, 8, 6)
+    lay.setSpacing(2)
+
+    t_lbl = pya.QLabel(title)
+    t_lbl.setStyleSheet("border: none; color: #57606a; font-size: 10px; font-weight: bold;")
+    v_lbl = pya.QLabel(default_val)
+    v_lbl.setStyleSheet("border: none; color: #1f2328; font-size: 14px; font-weight: bold;")
+    s_lbl = pya.QLabel(" ")
+    s_lbl.setStyleSheet("border: none; color: #57606a; font-size: 10px;")
+
+    lay.addWidget(t_lbl)
+    lay.addWidget(v_lbl)
+    lay.addWidget(s_lbl)
+    return frame, v_lbl, s_lbl
 
 
 def _binned_current_arrows(mesh, kx, ky, k_mag, n_bins=18):
@@ -158,7 +211,6 @@ def render_hotspot_png(res, layer_name, png_path, metric="sheet_j",
         fontweight="bold",
     )
 
-    # Panel 1: Potential V(x, y) + optional normalized current flow arrows
     ax0 = axes[0]
     tpc0 = ax0.tripcolor(triang, V_layer, shading="gouraud", cmap="viridis",
                          vmin=0.0, vmax=max(v_drop, 1e-12))
@@ -174,7 +226,6 @@ def render_hotspot_png(res, layer_name, png_path, metric="sheet_j",
     ax0.set_aspect("equal", adjustable="box")
     fig.colorbar(tpc0, ax=ax0, fraction=0.046, pad=0.04, label="Voltage (V)")
 
-    # Panel 2: Current Density or Joule Power Density
     ax1 = axes[1]
     if eff_metric == "sheet_j":
         k_peak = float(np.max(k_mag))
@@ -296,12 +347,19 @@ class HotspotDialog(pya.QDialog):
 
 
 class SeriesRDialog(pya.QDialog):
-    """Main interactive KLayout dialog for 2.5D FEM series-resistance & current-density extraction."""
+    """Main interactive KLayout dialog for 2.5D FEM series-resistance & EM extraction."""
+
+    _VIEW_EVENTS = (
+        "on_annotations_changed",
+        "on_annotation_changed",
+        "on_selection_changed",
+        "on_active_cellview_changed",
+    )
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Series Resistance & Current Density Extractor (2.5D FEM)")
-        self.resize(700, 740)
+        self.resize(760, 820)
 
         self.tech_entries = []  # [(label, path, dict)]
         self.pins = []
@@ -309,12 +367,23 @@ class SeriesRDialog(pya.QDialog):
         self.selected = []
         self.has_markers = False
         self.last_result = None
+        self.baseline_result = None
         self._cached_cond_regs = {}
         self._cached_priority = []
+        self._refreshing = False
+        self._hooked_view = None
 
         self._build_ui()
         self._load_tech_list()
+        self._apply_saved_prefs()
         self._refresh_from_view(auto_pick_mode=True)
+
+        try:
+            view = pya.LayoutView.current()
+            if view is not None:
+                self._hook_view_events(view)
+        except Exception:
+            pass
 
     # ---------------- UI Construction ------------------------------------
     def _build_ui(self):
@@ -351,7 +420,7 @@ class SeriesRDialog(pya.QDialog):
             mode_row.addWidget(rb)
 
         btn_refresh = pya.QPushButton("Refresh View")
-        btn_refresh.setToolTip("Re-scan active layout for labels, rulers, selected shapes, and layers under probes.")
+        btn_refresh.setToolTip("Auto-refreshes when you draw/move rulers or change selection; click to force refresh.")
         btn_refresh.clicked.connect(lambda: self._refresh_from_view(auto_pick_mode=False))
         mode_row.addWidget(btn_refresh)
         term_lay.addLayout(mode_row)
@@ -412,10 +481,12 @@ class SeriesRDialog(pya.QDialog):
 
         opt_grid.addWidget(pya.QLabel("Start Layer (A):"), 0, 2)
         self.layer_a_combo = pya.QComboBox()
+        self.layer_a_combo.currentIndexChanged.connect(self._sync_run_ready)
         opt_grid.addWidget(self.layer_a_combo, 0, 3)
 
         opt_grid.addWidget(pya.QLabel("End Layer (B):"), 1, 2)
         self.layer_b_combo = pya.QComboBox()
+        self.layer_b_combo.currentIndexChanged.connect(self._sync_run_ready)
         opt_grid.addWidget(self.layer_b_combo, 1, 3)
         opt_grid.setColumnStretch(3, 1)
         term_lay.addLayout(opt_grid)
@@ -426,20 +497,29 @@ class SeriesRDialog(pya.QDialog):
         sol_box = pya.QGroupBox("3. 2.5D FEM Solver Options")
         sol_row = pya.QHBoxLayout(sol_box)
 
-        sol_row.addWidget(pya.QLabel("Transistor Channels:"))
+        sol_row.addWidget(pya.QLabel("Channels:"))
         self.chan_combo = pya.QComboBox()
         self.chan_combo.addItem("Both (NMOS + PMOS)", "both")
         self.chan_combo.addItem("NMOS Only (Pull-Down)", "nmos")
         self.chan_combo.addItem("PMOS Only (Pull-Up)", "pmos")
-        self.chan_combo.addItem("Off (Interconnect / Passive Only)", "off")
+        self.chan_combo.addItem("Off (Passive Only)", "off")
         sol_row.addWidget(self.chan_combo, 1)
 
-        sol_row.addWidget(pya.QLabel("Mesh Size (um):"))
+        sol_row.addWidget(pya.QLabel("Quality:"))
+        self.mesh_preset_combo = pya.QComboBox()
+        for lbl, val in _MESH_PRESETS:
+            self.mesh_preset_combo.addItem(lbl, val)
+        self.mesh_preset_combo.setCurrentIndex(1)  # Balanced (0.25 um)
+        self.mesh_preset_combo.currentIndexChanged.connect(self._on_mesh_preset_changed)
+        sol_row.addWidget(self.mesh_preset_combo)
+
+        sol_row.addWidget(pya.QLabel("Mesh (um):"))
         self.mesh_spin = pya.QDoubleSpinBox()
         self.mesh_spin.setRange(0.05, 5.0)
         self.mesh_spin.setSingleStep(0.05)
         self.mesh_spin.setDecimals(2)
         self.mesh_spin.setValue(DEFAULT_MESH_SIZE)
+        self.mesh_spin.valueChanged.connect(self._on_mesh_spin_changed)
         sol_row.addWidget(self.mesh_spin)
 
         self.run_btn = pya.QPushButton("Extract Resistance")
@@ -449,11 +529,11 @@ class SeriesRDialog(pya.QDialog):
         main.addWidget(sol_box)
 
         # --- Section 4: Results & Current Density ---
-        res_box = pya.QGroupBox("4. Results & Current Density")
+        res_box = pya.QGroupBox("4. Results, Current Density & EM Check")
         res_lay = pya.QVBoxLayout(res_box)
 
         drive_row = pya.QHBoxLayout()
-        drive_row.addWidget(pya.QLabel("Drive Stimulus (for Current Density & Power):"))
+        drive_row.addWidget(pya.QLabel("Drive Stimulus:"))
         self.drive_mode_combo = pya.QComboBox()
         self.drive_mode_combo.addItem("Applied Voltage dV (V)", "voltage")
         self.drive_mode_combo.addItem("Applied Current I (mA)", "current")
@@ -467,26 +547,49 @@ class SeriesRDialog(pya.QDialog):
         self.drive_val_spin.setValue(1.000)
         self.drive_val_spin.valueChanged.connect(self._refresh_result_display)
         drive_row.addWidget(self.drive_val_spin)
+
+        drive_row.addStretch(1)
+        self.btn_pin_base = pya.QPushButton("Pin as Baseline")
+        self.btn_pin_base.setEnabled(False)
+        self.btn_pin_base.setToolTip("Save current extraction as Baseline A to compare layout edits against.")
+        self.btn_pin_base.clicked.connect(self._pin_baseline)
+        drive_row.addWidget(self.btn_pin_base)
+
+        self.btn_clr_base = pya.QPushButton("Clear Baseline")
+        self.btn_clr_base.setEnabled(False)
+        self.btn_clr_base.clicked.connect(self._clear_baseline)
+        drive_row.addWidget(self.btn_clr_base)
         res_lay.addLayout(drive_row)
 
-        self.summary_label = pya.QLabel("Select terminals and click 'Extract Resistance'.")
-        self.summary_label.setStyleSheet("font-size: 13px; font-weight: bold;")
-        res_lay.addWidget(self.summary_label)
+        # 4 Scannable KPI Cards
+        kpi_row = pya.QHBoxLayout()
+        self.card_total, self.kpi_total_v, self.kpi_total_s = _make_kpi_card("TOTAL R")
+        self.card_para, self.kpi_para_v, self.kpi_para_s = _make_kpi_card("PARASITIC R (EXCL. CH)")
+        self.card_peakj, self.kpi_peakj_v, self.kpi_peakj_s = _make_kpi_card("PEAK METAL J")
+        self.card_via, self.kpi_via_v, self.kpi_via_s = _make_kpi_card("WORST VIA / CUT")
+        for c in (self.card_total, self.card_para, self.card_peakj, self.card_via):
+            kpi_row.addWidget(c, 1)
+        res_lay.addLayout(kpi_row)
 
-        self.meta_label = pya.QLabel("")
+        self.meta_label = pya.QLabel("Select terminals and click 'Extract Resistance'.")
         self.meta_label.setStyleSheet("color: #555;")
         res_lay.addWidget(self.meta_label)
 
-        self.table = pya.QTableWidget(0, 5)
+        self.table = pya.QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels([
-            "Layer / Element", "Resistance (ohm)", "Share (%)", "Power (mW)", "Peak Current Density"
+            "Layer / Element", "Resistance (ohm)", "Share (%)", "Power (mW)", "Peak Current Density", "EM Status"
         ])
+        try:
+            self.table.setEditTriggers(pya.QAbstractItemView.NoEditTriggers)
+        except Exception:
+            pass
         hdr = _qprop(self.table.horizontalHeader)
         hdr.setStretchLastSection(True)
-        self.table.setColumnWidth(0, 140)
-        self.table.setColumnWidth(1, 105)
-        self.table.setColumnWidth(2, 75)
-        self.table.setColumnWidth(3, 90)
+        self.table.setColumnWidth(0, 130)
+        self.table.setColumnWidth(1, 135)
+        self.table.setColumnWidth(2, 65)
+        self.table.setColumnWidth(3, 80)
+        self.table.setColumnWidth(4, 155)
         res_lay.addWidget(self.table, 1)
 
         self.notes_label = pya.QLabel("")
@@ -513,6 +616,91 @@ class SeriesRDialog(pya.QDialog):
 
         main.addWidget(res_box, 1)
 
+    # ---------------- Preferences & View Event Hooks ---------------------
+    def _collect_prefs(self):
+        return {
+            "tech_name": self._current_tech().get("name"),
+            "channel_mode": self.chan_combo.itemData(_qprop(self.chan_combo.currentIndex)),
+            "mesh_size": float(_qprop(self.mesh_spin.value)),
+            "probe_size": float(_qprop(self.probe_spin.value)),
+            "drive_mode": self.drive_mode_combo.itemData(_qprop(self.drive_mode_combo.currentIndex)),
+            "drive_value": float(_qprop(self.drive_val_spin.value)),
+        }
+
+    def _apply_saved_prefs(self):
+        prefs = _load_prefs()
+        if not prefs:
+            return
+        try:
+            tname = prefs.get("tech_name")
+            if tname:
+                for idx, (_, _, data) in enumerate(self.tech_entries):
+                    if data.get("name") == tname:
+                        self.tech_combo.blockSignals(True)
+                        self.tech_combo.setCurrentIndex(idx)
+                        self.tech_combo.blockSignals(False)
+                        break
+            if prefs.get("channel_mode"):
+                _combo_select_data(self.chan_combo, prefs["channel_mode"])
+            if prefs.get("mesh_size"):
+                self.mesh_spin.setValue(float(prefs["mesh_size"]))
+            if prefs.get("probe_size"):
+                self.probe_spin.setValue(float(prefs["probe_size"]))
+            if prefs.get("drive_mode"):
+                _combo_select_data(self.drive_mode_combo, prefs["drive_mode"])
+            if prefs.get("drive_value"):
+                self.drive_val_spin.setValue(float(prefs["drive_value"]))
+        except Exception:
+            pass
+
+    def _hook_view_events(self, view):
+        self._unhook_view_events()
+        if view is None:
+            return
+        for attr in self._VIEW_EVENTS:
+            try:
+                sig = getattr(view, attr, None)
+                if sig is not None and hasattr(sig, "connect"):
+                    sig.connect(self._on_view_changed)
+            except Exception:
+                pass
+        self._hooked_view = view
+
+    def _unhook_view_events(self):
+        view = self._hooked_view
+        if view is None:
+            return
+        for attr in self._VIEW_EVENTS:
+            try:
+                sig = getattr(view, attr, None)
+                if sig is not None and hasattr(sig, "disconnect"):
+                    sig.disconnect(self._on_view_changed)
+            except Exception:
+                pass
+        self._hooked_view = None
+
+    def _on_view_changed(self, *args):
+        if self._refreshing:
+            return
+        try:
+            view = pya.LayoutView.current()
+            if view is None:
+                return
+            cv = view.active_cellview()
+            if cv is None or not cv.is_valid():
+                return
+            self._refresh_from_view(auto_pick_mode=False)
+        except Exception:
+            pass
+
+    def closeEvent(self, event):
+        _save_prefs(self._collect_prefs())
+        self._unhook_view_events()
+        try:
+            super().closeEvent(event)
+        except Exception:
+            pass
+
     # ---------------- Helpers & Data Refresh -----------------------------
     def _active_view_cv(self):
         view = pya.LayoutView.current()
@@ -535,6 +723,26 @@ class SeriesRDialog(pya.QDialog):
         if mode == "current":
             return {"drive_voltage_v": None, "drive_current_ma": val}
         return {"drive_voltage_v": val, "drive_current_ma": None}
+
+    def _on_mesh_preset_changed(self):
+        val = self.mesh_preset_combo.itemData(_qprop(self.mesh_preset_combo.currentIndex))
+        if val is not None:
+            self.mesh_spin.blockSignals(True)
+            self.mesh_spin.setValue(float(val))
+            self.mesh_spin.blockSignals(False)
+
+    def _on_mesh_spin_changed(self):
+        cur = float(_qprop(self.mesh_spin.value))
+        self.mesh_preset_combo.blockSignals(True)
+        matched = False
+        for i, (_, pval) in enumerate(_MESH_PRESETS):
+            if pval is not None and abs(cur - pval) < 1e-4:
+                self.mesh_preset_combo.setCurrentIndex(i)
+                matched = True
+                break
+        if not matched:
+            self.mesh_preset_combo.setCurrentIndex(len(_MESH_PRESETS) - 1)
+        self.mesh_preset_combo.blockSignals(False)
 
     def _load_tech_list(self):
         layout_path = None
@@ -593,7 +801,7 @@ class SeriesRDialog(pya.QDialog):
                 "Tech JSON Generated",
                 "Saved %s with %d layers and %d label layers extracted from KLayout.\n\n"
                 "Open the file to fill in exact sheet resistances (rsh), via resistances (r_via), "
-                "and optional thickness_um from your PDK DRM."
+                "and optional thickness_um / em_limit_ma_per_um from your PDK DRM."
                 % (os.path.basename(dest), len(data["layers"]), len(data["label_layers"])),
                 pya.MessageBox.Ok,
             )
@@ -601,81 +809,89 @@ class SeriesRDialog(pya.QDialog):
             pya.MessageBox.warning("Generate Tech Failed", str(e), pya.MessageBox.Ok)
 
     def _refresh_from_view(self, auto_pick_mode=False):
-        try:
-            view, cv = self._active_view_cv()
-            layout, top = cv.layout(), cv.cell
-        except Exception as e:
-            self._cached_cond_regs = {}
-            self._cached_priority = []
-            self.probe_layers_label.setText(str(e))
-            self._populate_layer_combos([], [], None, None)
+        if self._refreshing:
             return
+        self._refreshing = True
+        try:
+            try:
+                view, cv = self._active_view_cv()
+                layout, top = cv.layout(), cv.cell
+                if view != self._hooked_view:
+                    self._hook_view_events(view)
+            except Exception as e:
+                self._cached_cond_regs = {}
+                self._cached_priority = []
+                self.probe_layers_label.setText(str(e))
+                self._populate_layer_combos([], [], None, None)
+                self.run_btn.setEnabled(False)
+                return
 
-        tech = self._current_tech()
-        self._cached_cond_regs, self._cached_priority = build_conductor_regions(layout, top, tech, include_channels=False)
-        self.pins = extract_pin_labels(layout, top, tech)
-        self.rulers = extract_rulers(view)
-        self.selected = extract_selected_shapes(view, tech, float(_qprop(self.probe_spin.value)))
-        self.has_markers = has_marker_terminals(layout, top, tech)
+            tech = self._current_tech()
+            self._cached_cond_regs, self._cached_priority = build_conductor_regions(layout, top, tech, include_channels=False)
+            self.pins = extract_pin_labels(layout, top, tech)
+            self.rulers = extract_rulers(view)
+            self.selected = extract_selected_shapes(view, tech, float(_qprop(self.probe_spin.value)))
+            self.has_markers = has_marker_terminals(layout, top, tech)
 
-        # Populate Pin dropdowns
-        prev_a = _qprop(self.pin_a_combo.currentText)
-        prev_b = _qprop(self.pin_b_combo.currentText)
-        self.pin_a_combo.blockSignals(True)
-        self.pin_b_combo.blockSignals(True)
-        self.pin_a_combo.clear()
-        self.pin_b_combo.clear()
-        for p in self.pins:
-            self.pin_a_combo.addItem(p.display_name())
-            self.pin_b_combo.addItem(p.display_name())
-        if len(self.pins) >= 2:
-            if prev_a and self.pin_a_combo.findText(prev_a) >= 0:
-                self.pin_a_combo.setCurrentIndex(self.pin_a_combo.findText(prev_a))
-            else:
-                self.pin_a_combo.setCurrentIndex(0)
-            if prev_b and self.pin_b_combo.findText(prev_b) >= 0:
-                self.pin_b_combo.setCurrentIndex(self.pin_b_combo.findText(prev_b))
-            else:
-                self.pin_b_combo.setCurrentIndex(1)
-        self.pin_a_combo.blockSignals(False)
-        self.pin_b_combo.blockSignals(False)
+            # Populate Pin dropdowns
+            prev_a = _qprop(self.pin_a_combo.currentText)
+            prev_b = _qprop(self.pin_b_combo.currentText)
+            self.pin_a_combo.blockSignals(True)
+            self.pin_b_combo.blockSignals(True)
+            self.pin_a_combo.clear()
+            self.pin_b_combo.clear()
+            for p in self.pins:
+                self.pin_a_combo.addItem(p.display_name())
+                self.pin_b_combo.addItem(p.display_name())
+            if len(self.pins) >= 2:
+                if prev_a and self.pin_a_combo.findText(prev_a) >= 0:
+                    self.pin_a_combo.setCurrentIndex(self.pin_a_combo.findText(prev_a))
+                else:
+                    self.pin_a_combo.setCurrentIndex(0)
+                if prev_b and self.pin_b_combo.findText(prev_b) >= 0:
+                    self.pin_b_combo.setCurrentIndex(self.pin_b_combo.findText(prev_b))
+                else:
+                    self.pin_b_combo.setCurrentIndex(1)
+            self.pin_a_combo.blockSignals(False)
+            self.pin_b_combo.blockSignals(False)
 
-        # Populate Ruler dropdown
-        self.ruler_combo.blockSignals(True)
-        self.ruler_combo.clear()
-        for r in self.rulers:
-            self.ruler_combo.addItem(r.display_name())
-        self.ruler_combo.blockSignals(False)
+            # Populate Ruler dropdown
+            self.ruler_combo.blockSignals(True)
+            self.ruler_combo.clear()
+            for r in self.rulers:
+                self.ruler_combo.addItem(r.display_name())
+            self.ruler_combo.blockSignals(False)
 
-        # Selection status
-        if len(self.selected) == 2:
-            self.sel_label.setText("A: %s\nB: %s" % (self.selected[0].description, self.selected[1].description))
-        else:
-            self.sel_label.setText(
-                "Currently selected: %d shape(s). Shift-click exactly 2 shapes or labels in KLayout, then click Refresh View."
-                % len(self.selected)
-            )
-
-        # Update radio labels with live counts
-        self.rb_labels.setText("Pin Labels (%d)" % len(self.pins))
-        self.rb_ruler.setText("Ruler (%d)" % len(self.rulers))
-        self.rb_select.setText("Selected (%d)" % len(self.selected))
-        self.rb_markers.setText("Markers (1000/1001)")
-
-        if auto_pick_mode:
+            # Selection status
             if len(self.selected) == 2:
-                self.rb_select.setChecked(True)
-            elif len(self.rulers) >= 1:
-                self.rb_ruler.setChecked(True)
-            elif len(self.pins) >= 2:
-                self.rb_labels.setChecked(True)
-            elif self.has_markers:
-                self.rb_markers.setChecked(True)
+                self.sel_label.setText("A: %s\nB: %s" % (self.selected[0].description, self.selected[1].description))
             else:
-                self.rb_ruler.setChecked(True)
+                self.sel_label.setText(
+                    "Currently selected: %d shape(s). Shift-click exactly 2 shapes or labels in KLayout."
+                    % len(self.selected)
+                )
 
-        self._update_mode_controls()
-        self._update_detected_terminal_layers()
+            self.rb_labels.setText("Pin Labels (%d)" % len(self.pins))
+            self.rb_ruler.setText("Ruler (%d)" % len(self.rulers))
+            self.rb_select.setText("Selected (%d)" % len(self.selected))
+            self.rb_markers.setText("Markers (1000/1001)")
+
+            if auto_pick_mode:
+                if len(self.selected) == 2:
+                    self.rb_select.setChecked(True)
+                elif len(self.rulers) >= 1:
+                    self.rb_ruler.setChecked(True)
+                elif len(self.pins) >= 2:
+                    self.rb_labels.setChecked(True)
+                elif self.has_markers:
+                    self.rb_markers.setChecked(True)
+                else:
+                    self.rb_ruler.setChecked(True)
+
+            self._update_mode_controls()
+            self._update_detected_terminal_layers()
+        finally:
+            self._refreshing = False
 
     def _on_mode_toggled(self):
         self._update_mode_controls()
@@ -709,35 +925,38 @@ class SeriesRDialog(pya.QDialog):
         self._update_detected_terminal_layers()
 
     def _current_probe_regions(self):
-        """Return (term_a_reg, term_b_reg, default_a_cond, default_b_cond) for the active mode."""
+        """Return (term_a_reg, term_b_reg, default_a_cond, default_b_cond, hint_if_unready)."""
         try:
             _, cv = self._active_view_cv()
             layout, top = cv.layout(), cv.cell
             dbu = layout.dbu
-        except Exception:
-            return None, None, None, None
+        except Exception as e:
+            return None, None, None, None, str(e)
 
         probe_um = float(_qprop(self.probe_spin.value))
         tech = self._current_tech()
 
         if _qprop(self.rb_labels.isChecked):
             if len(self.pins) < 2:
-                return None, None, None, None
+                return None, None, None, None, "No pin labels found on label layers — switch to Ruler or Selected Shapes."
             ia = _qprop(self.pin_a_combo.currentIndex)
             ib = _qprop(self.pin_b_combo.currentIndex)
             if ia < 0 or ib < 0 or ia >= len(self.pins) or ib >= len(self.pins):
-                return None, None, None, None
+                return None, None, None, None, "Pick Start Pin (A) and End Pin (B)."
+            if ia == ib:
+                return None, None, None, None, "Start Pin (A) and End Pin (B) are identical — pick two different pins."
             pa, pb = self.pins[ia], self.pins[ib]
             return (
                 make_point_probe_region(pa.x_um, pa.y_um, probe_um, dbu),
                 make_point_probe_region(pb.x_um, pb.y_um, probe_um, dbu),
                 pa.conductor,
                 pb.conductor,
+                "",
             )
 
         if _qprop(self.rb_ruler.isChecked):
             if not self.rulers:
-                return None, None, None, None
+                return None, None, None, None, "Press 'R' in KLayout and drag a ruler from Start (A) to End (B)."
             idx = min(max(_qprop(self.ruler_combo.currentIndex), 0), len(self.rulers) - 1)
             r = self.rulers[idx]
             return (
@@ -745,23 +964,30 @@ class SeriesRDialog(pya.QDialog):
                 make_point_probe_region(r.x2_um, r.y2_um, probe_um, dbu),
                 None,
                 None,
+                "",
             )
 
         if _qprop(self.rb_select.isChecked):
             if len(self.selected) != 2:
-                return None, None, None, None
+                return None, None, None, None, "Shift-click exactly 2 shapes or labels in KLayout (currently %d selected)." % len(self.selected)
             return (
                 self.selected[0].region,
                 self.selected[1].region,
                 self.selected[0].conductor,
                 self.selected[1].conductor,
+                "",
             )
 
-        # Marker layers 1000/0 & 1001/0
         tcfg = tech.get("terminals", {})
         ra = get_region(layout, top, tcfg.get("term_a", [1000, 0]), merged=True)
         rb = get_region(layout, top, tcfg.get("term_b", [1001, 0]), merged=True)
-        return (ra if not ra.is_empty() else None), (rb if not rb.is_empty() else None), None, None
+        if ra.is_empty() or rb.is_empty():
+            ld_a = tcfg.get("term_a", [1000, 0])
+            ld_b = tcfg.get("term_b", [1001, 0])
+            return None, None, None, None, "Draw marker boxes on %d/%d (A) and %d/%d (B), or switch to Ruler." % (
+                ld_a[0], ld_a[1], ld_b[0], ld_b[1]
+            )
+        return ra, rb, None, None, ""
 
     def _populate_layer_combos(self, hits_a, hits_b, default_a_cond, default_b_cond):
         tech = self._current_tech()
@@ -799,15 +1025,27 @@ class SeriesRDialog(pya.QDialog):
                 combo.setCurrentIndex(0)
             combo.blockSignals(False)
 
+    def _sync_run_ready(self):
+        ta_reg, tb_reg, _, _, unready_hint = self._current_probe_regions()
+        if ta_reg is None or tb_reg is None or not self._cached_cond_regs:
+            self.run_btn.setEnabled(False)
+            return
+        hits_a = detect_conductors_at_region(ta_reg, self._cached_cond_regs, self._cached_priority)
+        hits_b = detect_conductors_at_region(tb_reg, self._cached_cond_regs, self._cached_priority)
+        exp_a = self.layer_a_combo.itemData(_qprop(self.layer_a_combo.currentIndex))
+        exp_b = self.layer_b_combo.itemData(_qprop(self.layer_b_combo.currentIndex))
+        ok_a = (exp_a in hits_a) if exp_a else bool(hits_a)
+        ok_b = (exp_b in hits_b) if exp_b else bool(hits_b)
+        self.run_btn.setEnabled(ok_a and ok_b)
+
     def _update_detected_terminal_layers(self):
-        ta_reg, tb_reg, def_a, def_b = self._current_probe_regions()
+        ta_reg, tb_reg, def_a, def_b, unready_hint = self._current_probe_regions()
         if ta_reg is None or tb_reg is None or not self._cached_cond_regs:
             self._populate_layer_combos([], [], def_a, def_b)
-            if not self._cached_cond_regs:
-                self.probe_layers_label.setText("No conducting layers found for active technology.")
-            else:
-                self.probe_layers_label.setText("Draw or select Terminal A (Start) and Terminal B (End) to see layers underneath.")
+            msg = unready_hint or "No conducting layers found for active technology."
+            self.probe_layers_label.setText(msg)
             self.probe_layers_label.setStyleSheet("color: #666; background: #f4f4f4; padding: 4px 6px; border-radius: 3px;")
+            self.run_btn.setEnabled(False)
             return
 
         hits_a = detect_conductors_at_region(ta_reg, self._cached_cond_regs, self._cached_priority)
@@ -823,8 +1061,21 @@ class SeriesRDialog(pya.QDialog):
             self.probe_layers_label.setStyleSheet("color: #9b1c1c; background: #fde8e8; padding: 4px 6px; border-radius: 3px;")
         else:
             self.probe_layers_label.setStyleSheet("color: #1f4e79; background: #eef4fa; padding: 4px 6px; border-radius: 3px;")
+        self._sync_run_ready()
 
-    # ---------------- Run Extraction -------------------------------------
+    # ---------------- Baseline & Run Extraction --------------------------
+    def _pin_baseline(self):
+        if self.last_result is None:
+            return
+        self.baseline_result = self.last_result
+        self.btn_clr_base.setEnabled(True)
+        self._refresh_result_display()
+
+    def _clear_baseline(self):
+        self.baseline_result = None
+        self.btn_clr_base.setEnabled(False)
+        self._refresh_result_display()
+
     def _run_extraction(self):
         try:
             view, cv = self._active_view_cv()
@@ -872,13 +1123,13 @@ class SeriesRDialog(pya.QDialog):
                 attach_b = explicit_b or self.selected[1].conductor
 
             else:
-                # Marker layers 1000/0 & 1001/0 (default in solver when None)
                 pass
 
             chan_mode = self.chan_combo.itemData(_qprop(self.chan_combo.currentIndex))
             mesh_sz = float(_qprop(self.mesh_spin.value))
 
-            self.summary_label.setText("Solving 2.5D FEM...")
+            _save_prefs(self._collect_prefs())
+            self.meta_label.setText("Solving 2.5D FEM...")
             pya.QApplication.processEvents()
 
             res = extract(
@@ -896,8 +1147,9 @@ class SeriesRDialog(pya.QDialog):
             self._display_result(res)
 
         except Exception as e:
-            self.summary_label.setText("Error: %s" % e)
-            self.meta_label.setText("")
+            self.kpi_total_v.setText("Error")
+            self.kpi_total_s.setText(" ")
+            self.meta_label.setText("Error: %s" % e)
             self.notes_label.setText("")
             print("SeriesR Error:", e)
 
@@ -911,48 +1163,122 @@ class SeriesRDialog(pya.QDialog):
                 except Exception:
                     pass
 
+    @staticmethod
+    def _delta_str(cur, base):
+        if base is None or base <= 0.0:
+            return ""
+        pct = 100.0 * (cur - base) / base
+        if abs(pct) < 0.05:
+            return " (0.0%)"
+        return " (%+.1f%%)" % pct
+
+    @staticmethod
+    def _style_em_cell(item, status, pct):
+        if status == "OK":
+            item.setText("OK (%.0f%%)" % pct)
+            item.setBackground(pya.QBrush(pya.QColor("#e8f5e9")))
+            item.setForeground(pya.QBrush(pya.QColor("#1b5e20")))
+        elif status == "WARN":
+            item.setText("WARN (%.0f%%)" % pct)
+            item.setBackground(pya.QBrush(pya.QColor("#fff8e1")))
+            item.setForeground(pya.QBrush(pya.QColor("#8a4b00")))
+        elif status == "FAIL":
+            item.setText("FAIL (%.0f%%)" % pct)
+            item.setBackground(pya.QBrush(pya.QColor("#fde8e8")))
+            item.setForeground(pya.QBrush(pya.QColor("#9b1c1c")))
+        else:
+            item.setText("--")
+
     def _display_result(self, res, print_console=True):
         drv = self._current_drive_kwargs()
         v_drop, i_tot_ma, scale = res.drive_scale(**drv)
         p_tot_mw = v_drop * i_tot_ma
         i_a = i_tot_ma * 1e-3
+        base = self.baseline_result
 
-        self.summary_label.setText(
-            "Series Resistance A -> B:  %.4g ohm   [%s -> %s]"
-            % (res.r_total, res.term_a_layer, res.term_b_layer)
-        )
+        # KPI 1: Total R
+        d_tot = self._delta_str(res.r_total, base.r_total if base else None)
+        self.kpi_total_v.setText("%.4g ohm%s" % (res.r_total, d_tot))
+        self.kpi_total_s.setText("%s -> %s" % (res.term_a_layer, res.term_b_layer))
+
+        # KPI 2: Parasitic R (excl. channel)
+        r_para = res.parasitic_r()
+        if res.channel_layers:
+            d_para = self._delta_str(r_para, base.parasitic_r() if base else None)
+            self.kpi_para_v.setText("%.4g ohm%s" % (r_para, d_para))
+            self.kpi_para_s.setText("%.1f%% of total" % (100.0 * r_para / res.r_total))
+        else:
+            self.kpi_para_v.setText("%.4g ohm" % r_para)
+            self.kpi_para_s.setText("No channel active")
+
+        # KPI 3: Peak Metal J
+        wc = res.worst_conductor_j(scale)
+        if wc:
+            cname, k_val, j_val, c_stat, c_pct = wc
+            self.kpi_peakj_v.setText("%.3g mA/um" % k_val)
+            sub = "%s" % cname
+            if j_val is not None:
+                sub += " (%.3g/um^2)" % j_val
+            if c_stat:
+                sub += " [%s %.0f%%]" % (c_stat, c_pct)
+            self.kpi_peakj_s.setText(sub)
+        else:
+            self.kpi_peakj_v.setText("--")
+            self.kpi_peakj_s.setText(" ")
+
+        # KPI 4: Worst Via / Cut
+        wv = res.worst_via_i(scale)
+        if wv:
+            vname, i_cut, v_stat, v_pct = wv
+            self.kpi_via_v.setText("%.3g mA/cut" % i_cut)
+            sub = "%s" % vname
+            if v_stat:
+                sub += " [%s %.0f%%]" % (v_stat, v_pct)
+            self.kpi_via_s.setText(sub)
+        else:
+            self.kpi_via_v.setText("None")
+            self.kpi_via_s.setText("No vias on path")
+
         self.meta_label.setText(
             "Drive: %.3g V, %.3g mA, %.3g mW  |  Tech: %s  |  %d nodes, %d tris  |  %.3fs"
             % (v_drop, i_tot_ma, p_tot_mw, res.tech_name, res.n_nodes, res.n_tris, res.elapsed_s)
         )
 
+        # 6-Column Read-Only Results Table
         items = sorted(res.breakdown.items(), key=lambda t: -t[1])
         self.table.setRowCount(len(items))
         for row, (cat, r_val) in enumerate(items):
             p_mw = (i_a * i_a * r_val) * 1000.0
-            j_str = "-"
+            r_delta = self._delta_str(r_val, base.breakdown.get(cat) if base else None)
+            j_str = "--"
             if cat in res.peak_sheet_j_1v_ma_um:
                 k_peak = res.peak_sheet_j_1v_ma_um[cat] * scale
                 t_um = res.layer_thickness_um.get(cat)
                 if t_um:
-                    j_str = "%.3g mA/um (%.3g mA/um^2)" % (k_peak, k_peak / t_um)
+                    j_str = "%.3g mA/um (%.3g/um^2)" % (k_peak, k_peak / t_um)
                 else:
                     j_str = "%.3g mA/um" % k_peak
             elif cat in res.peak_via_i_1v_ma_cut:
                 j_str = "%.3g mA/cut" % (res.peak_via_i_1v_ma_cut[cat] * scale)
 
+            _, em_pct, em_stat = res.em_utilization(cat, scale)
+
             self.table.setItem(row, 0, pya.QTableWidgetItem(cat))
-            self.table.setItem(row, 1, pya.QTableWidgetItem("%.4g" % r_val))
+            self.table.setItem(row, 1, pya.QTableWidgetItem("%.4g%s" % (r_val, r_delta)))
             self.table.setItem(row, 2, pya.QTableWidgetItem("%.1f %%" % (100.0 * r_val / res.r_total)))
             self.table.setItem(row, 3, pya.QTableWidgetItem("%.4g" % p_mw))
             self.table.setItem(row, 4, pya.QTableWidgetItem(j_str))
+            em_item = pya.QTableWidgetItem("")
+            self._style_em_cell(em_item, em_stat, em_pct)
+            self.table.setItem(row, 5, em_item)
 
-        notes = list(res.warnings)
+        notes = list(res.warnings) + list(res.tips)
         for lg in res.logs:
             if lg.startswith("Note:"):
                 notes.append(lg)
         self.notes_label.setText("\n".join(notes))
 
+        self.btn_pin_base.setEnabled(True)
         self.btn_plot.setEnabled(True)
         self.btn_copy.setEnabled(True)
         self.btn_csv.setEnabled(True)

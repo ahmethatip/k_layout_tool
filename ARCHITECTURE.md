@@ -50,6 +50,7 @@ This handles single cuts, duplicate cuts, and multi-cut bar/slotted vias uniform
 - By Tellegen's theorem, with $\Delta V = 1\text{ V}$, $P_{\text{total}} = I_{\text{total}} = 1 / R_{\text{total}}$, and each layer/via category's exact series resistance contribution is:
   $$R_c = \frac{P_c}{I_{\text{total}}^2} = \frac{P_c}{P_{\text{total}}^2}$$
 - On each triangle $T$, the sheet current density is $\mathbf{K}_T = -\frac{\Delta V_{\text{drive}}}{R_{\square,k}} \nabla V_T$ ($\text{mA}/\mu\text{m}$), and volume current density is $|\mathbf{J}_T| = |\mathbf{K}_T| / t_k$ ($\text{mA}/\mu\text{m}^2$) when `thickness_um` is provided. Each via/contact polygon reports current per nominal cut $I_{\text{poly}} / (A / A_{\text{nom}})$ ($\text{mA}/\text{cut}$).
+- `ExtractionResult` also computes `parasitic_r()` (excluding active transistor channels), `em_utilization(cat, scale)` (`OK` < 70%, `WARN` 70–100%, `FAIL` > 100% against `em_limit_ma_per_um` / `em_limit_ma_per_cut`), and context-aware `tips` (same-polygon probes and simultaneous NMOS+PMOS shoot-through).
 - A built-in self-check warns if nodal input current $I_{\text{in}} = \sum_{i \in A} (KV)_i$ differs from $P_{\text{total}}$ by $> 0.1\%$, or if a terminal overlaps $>1$ disconnected polygon on its attached layer.
 
 ---
@@ -70,8 +71,8 @@ Each JSON file under `tech/` defines:
 - `tech_match`: Substrings matched against KLayout's `cv.technology()` for automatic selection.
 - `layers`: Map of symbolic layer names to `[gds_layer, gds_datatype]`.
 - `label_layers`: List of `{"layer": [l, d], "conductor": "<name>"}` scanned for pin labels (`VDD`, `VSS`, `OUT`, `IN`, ...).
-- `conductors`: Derived regions (`&`, `|`, `-`, `^`, parentheses), `plane` (co-planar coupling group), `rsh` ($\Omega/\square$), optional `thickness_um` ($\mu\text{m}$ for volume current density $\text{mA}/\mu\text{m}^2$), `mesh_scale`, and optional `is_channel` + `channel_type` (`"nmos"` / `"pmos"`).
-- `vias`: `layer`, `bottom` list, `top` list (connected to the first higher metal present), `r_via` ($\Omega$), and `nominal_area` ($\mu\text{m}^2$; `null` auto-uses median cut area).
+- `conductors`: Derived regions (`&`, `|`, `-`, `^`, parentheses), `plane` (co-planar coupling group), `rsh` ($\Omega/\square$), optional `thickness_um` ($\mu\text{m}$ for volume current density $\text{mA}/\mu\text{m}^2$), optional `em_limit_ma_per_um`, `mesh_scale`, and optional `is_channel` + `channel_type` (`"nmos"` / `"pmos"`).
+- `vias`: `layer`, `bottom` list, `top` list (connected to the first higher metal present), `r_via` ($\Omega$), `nominal_area` ($\mu\text{m}^2$; `null` auto-uses median cut area), and optional `em_limit_ma_per_cut`.
 - `terminal_priority`: Default probing order when a terminal overlaps multiple conductors.
 
 ---

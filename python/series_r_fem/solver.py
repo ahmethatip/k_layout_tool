@@ -69,24 +69,24 @@ DEFAULT_TECH = {
         {"name": "P+ diff (unsal)", "plane": "SI",   "expr": "(COMP & PPLUS & SAB) - POLY", "rsh": 185.0,   "mesh_scale": 0.65},
         {"name": "NMOS channel",    "plane": "SI",   "expr": "COMP & POLY & NPLUS",         "rsh": 17331.9, "mesh_scale": 0.5, "is_channel": True, "channel_type": "nmos"},
         {"name": "PMOS channel",    "plane": "SI",   "expr": "COMP & POLY & PPLUS",         "rsh": 35357.1, "mesh_scale": 0.5, "is_channel": True, "channel_type": "pmos"},
-        {"name": "Poly2",           "plane": "POLY", "expr": "POLY - SAB",                  "rsh": 6.8,     "thickness_um": 0.20, "mesh_scale": 1.0},
-        {"name": "Poly2 (unsal)",   "plane": "POLY", "expr": "POLY & SAB",                  "rsh": 310.0,   "thickness_um": 0.20, "mesh_scale": 1.0},
-        {"name": "Metal1",          "plane": "M1",   "expr": "Metal1",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 1.2},
-        {"name": "Metal2",          "plane": "M2",   "expr": "Metal2",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 1.8},
-        {"name": "Metal3",          "plane": "M3",   "expr": "Metal3",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 2.5},
-        {"name": "Metal4",          "plane": "M4",   "expr": "Metal4",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 3.0},
-        {"name": "Metal5",          "plane": "M5",   "expr": "Metal5",                      "rsh": 0.090,   "thickness_um": 0.55, "mesh_scale": 3.5},
-        {"name": "MetalTop",        "plane": "MTOP", "expr": "MetalTop",                    "rsh": 0.040,   "thickness_um": 0.90, "mesh_scale": 4.0},
+        {"name": "Poly2",           "plane": "POLY", "expr": "POLY - SAB",                  "rsh": 6.8,     "thickness_um": 0.20, "em_limit_ma_per_um": 0.4, "mesh_scale": 1.0},
+        {"name": "Poly2 (unsal)",   "plane": "POLY", "expr": "POLY & SAB",                  "rsh": 310.0,   "thickness_um": 0.20, "em_limit_ma_per_um": 0.4, "mesh_scale": 1.0},
+        {"name": "Metal1",          "plane": "M1",   "expr": "Metal1",                      "rsh": 0.090,   "thickness_um": 0.55, "em_limit_ma_per_um": 1.0, "mesh_scale": 1.2},
+        {"name": "Metal2",          "plane": "M2",   "expr": "Metal2",                      "rsh": 0.090,   "thickness_um": 0.55, "em_limit_ma_per_um": 1.0, "mesh_scale": 1.8},
+        {"name": "Metal3",          "plane": "M3",   "expr": "Metal3",                      "rsh": 0.090,   "thickness_um": 0.55, "em_limit_ma_per_um": 1.0, "mesh_scale": 2.5},
+        {"name": "Metal4",          "plane": "M4",   "expr": "Metal4",                      "rsh": 0.090,   "thickness_um": 0.55, "em_limit_ma_per_um": 1.0, "mesh_scale": 3.0},
+        {"name": "Metal5",          "plane": "M5",   "expr": "Metal5",                      "rsh": 0.090,   "thickness_um": 0.55, "em_limit_ma_per_um": 1.0, "mesh_scale": 3.5},
+        {"name": "MetalTop",        "plane": "MTOP", "expr": "MetalTop",                    "rsh": 0.040,   "thickness_um": 0.90, "em_limit_ma_per_um": 2.0, "mesh_scale": 4.0},
     ],
     "vias": [
-        {"name": "Contacts (N+)",   "layer": "CONTACT", "bottom": ["N+ diffusion", "N+ diff (unsal)"], "top": ["Metal1"], "r_via": 6.3, "nominal_area": 0.0484},
-        {"name": "Contacts (P+)",   "layer": "CONTACT", "bottom": ["P+ diffusion", "P+ diff (unsal)"], "top": ["Metal1"], "r_via": 5.2, "nominal_area": 0.0484},
-        {"name": "Contacts (Poly)", "layer": "CONTACT", "bottom": ["Poly2", "Poly2 (unsal)"],         "top": ["Metal1"], "r_via": 5.9, "nominal_area": 0.0484},
-        {"name": "Via1",            "layer": "Via1",    "bottom": ["Metal1"], "top": ["Metal2", "Metal3", "Metal4", "Metal5", "MetalTop"], "r_via": 4.5, "nominal_area": 0.0676},
-        {"name": "Via2",            "layer": "Via2",    "bottom": ["Metal2"], "top": ["Metal3", "Metal4", "Metal5", "MetalTop"],           "r_via": 4.5, "nominal_area": 0.0676},
-        {"name": "Via3",            "layer": "Via3",    "bottom": ["Metal3"], "top": ["Metal4", "Metal5", "MetalTop"],                     "r_via": 4.5, "nominal_area": 0.0676},
-        {"name": "Via4",            "layer": "Via4",    "bottom": ["Metal4"], "top": ["Metal5", "MetalTop"],                               "r_via": 4.5, "nominal_area": 0.0676},
-        {"name": "Via5",            "layer": "Via5",    "bottom": ["Metal5"], "top": ["MetalTop"],                                         "r_via": 4.5, "nominal_area": 0.0676},
+        {"name": "Contacts (N+)",   "layer": "CONTACT", "bottom": ["N+ diffusion", "N+ diff (unsal)"], "top": ["Metal1"], "r_via": 6.3, "nominal_area": 0.0484, "em_limit_ma_per_cut": 0.15},
+        {"name": "Contacts (P+)",   "layer": "CONTACT", "bottom": ["P+ diffusion", "P+ diff (unsal)"], "top": ["Metal1"], "r_via": 5.2, "nominal_area": 0.0484, "em_limit_ma_per_cut": 0.15},
+        {"name": "Contacts (Poly)", "layer": "CONTACT", "bottom": ["Poly2", "Poly2 (unsal)"],         "top": ["Metal1"], "r_via": 5.9, "nominal_area": 0.0484, "em_limit_ma_per_cut": 0.15},
+        {"name": "Via1",            "layer": "Via1",    "bottom": ["Metal1"], "top": ["Metal2", "Metal3", "Metal4", "Metal5", "MetalTop"], "r_via": 4.5, "nominal_area": 0.0676, "em_limit_ma_per_cut": 0.25},
+        {"name": "Via2",            "layer": "Via2",    "bottom": ["Metal2"], "top": ["Metal3", "Metal4", "Metal5", "MetalTop"],           "r_via": 4.5, "nominal_area": 0.0676, "em_limit_ma_per_cut": 0.25},
+        {"name": "Via3",            "layer": "Via3",    "bottom": ["Metal3"], "top": ["Metal4", "Metal5", "MetalTop"],                     "r_via": 4.5, "nominal_area": 0.0676, "em_limit_ma_per_cut": 0.25},
+        {"name": "Via4",            "layer": "Via4",    "bottom": ["Metal4"], "top": ["Metal5", "MetalTop"],                               "r_via": 4.5, "nominal_area": 0.0676, "em_limit_ma_per_cut": 0.25},
+        {"name": "Via5",            "layer": "Via5",    "bottom": ["Metal5"], "top": ["MetalTop"],                                         "r_via": 4.5, "nominal_area": 0.0676, "em_limit_ma_per_cut": 0.25},
     ],
     "terminal_priority": [
         "MetalTop", "Metal5", "Metal4", "Metal3", "Metal2", "Metal1",
@@ -117,6 +117,64 @@ class ExtractionResult:
     peak_sheet_j_1v_ma_um: dict = field(default_factory=dict)
     layer_thickness_um: dict = field(default_factory=dict)
     peak_via_i_1v_ma_cut: dict = field(default_factory=dict)
+    channel_layers: list = field(default_factory=list)
+    em_limits: dict = field(default_factory=dict)
+    tips: list = field(default_factory=list)
+
+    def parasitic_r(self):
+        """Return total series resistance excluding transistor channel layers."""
+        ch = set(self.channel_layers)
+        return float(sum(r for cat, r in self.breakdown.items() if cat not in ch))
+
+    def em_utilization(self, cat, scale):
+        """Return (limit, pct, status) for `cat` at voltage `scale`, or (None, None, '')."""
+        lim_entry = self.em_limits.get(cat)
+        if not lim_entry:
+            return None, None, ""
+        limit, _ = lim_entry
+        if limit <= 0.0:
+            return None, None, ""
+        if cat in self.peak_sheet_j_1v_ma_um:
+            val = self.peak_sheet_j_1v_ma_um[cat] * scale
+        elif cat in self.peak_via_i_1v_ma_cut:
+            val = self.peak_via_i_1v_ma_cut[cat] * scale
+        else:
+            return None, None, ""
+        pct = 100.0 * val / limit
+        status = "FAIL" if pct > 100.0 else ("WARN" if pct >= 70.0 else "OK")
+        return float(limit), float(pct), status
+
+    def worst_conductor_j(self, scale):
+        """
+        Return (layer_name, k_ma_um, j_ma_um2_or_None, em_status, em_pct) for the
+        non-channel conductor with highest EM utilization (or highest k_ma_um).
+        """
+        ch = set(self.channel_layers)
+        cands = [c for c in self.peak_sheet_j_1v_ma_um if c not in ch]
+        if not cands:
+            return None
+        def rank_key(c):
+            _, pct, _ = self.em_utilization(c, scale)
+            return (1 if pct is not None else 0, pct or 0.0, self.peak_sheet_j_1v_ma_um[c] * scale)
+        best = max(cands, key=rank_key)
+        k_val = self.peak_sheet_j_1v_ma_um[best] * scale
+        t_um = self.layer_thickness_um.get(best)
+        j_val = (k_val / t_um) if t_um else None
+        _, pct, status = self.em_utilization(best, scale)
+        return best, k_val, j_val, status, pct
+
+    def worst_via_i(self, scale):
+        """Return (via_name, i_ma_cut, em_status, em_pct) for the worst via/contact."""
+        cands = list(self.peak_via_i_1v_ma_cut.keys())
+        if not cands:
+            return None
+        def rank_key(v):
+            _, pct, _ = self.em_utilization(v, scale)
+            return (1 if pct is not None else 0, pct or 0.0, self.peak_via_i_1v_ma_cut[v] * scale)
+        best = max(cands, key=rank_key)
+        i_val = self.peak_via_i_1v_ma_cut[best] * scale
+        _, pct, status = self.em_utilization(best, scale)
+        return best, i_val, status, pct
 
     def drive_scale(self, drive_voltage_v=None, drive_current_ma=None):
         """Return (v_drop_v, i_total_ma, scale) for a given voltage or current stimulus."""
@@ -133,10 +191,15 @@ class ExtractionResult:
         p_tot_mw = v_drop * i_tot_ma
         lines = [
             "Series resistance A -> B:  %.4g ohm" % self.r_total,
+        ]
+        if self.channel_layers:
+            r_para = self.parasitic_r()
+            lines.append("Parasitic R (excl. channel):  %.4g ohm  (%.1f %%)" % (r_para, 100.0 * r_para / self.r_total))
+        lines.extend([
             "Drive: dV = %.4g V, I = %.4g mA, P = %.4g mW" % (v_drop, i_tot_ma, p_tot_mw),
             "",
             "Where it sits:",
-        ]
+        ])
         for cat, r in sorted(self.breakdown.items(), key=lambda t: -t[1]):
             extra = ""
             if cat in self.peak_sheet_j_1v_ma_um:
@@ -149,14 +212,20 @@ class ExtractionResult:
             elif cat in self.peak_via_i_1v_ma_cut:
                 i_cut = self.peak_via_i_1v_ma_cut[cat] * scale
                 extra = "   |  peak %.3g mA/cut" % i_cut
+            _, pct, status = self.em_utilization(cat, scale)
+            if status:
+                extra += "  [EM: %s %.0f%%]" % (status, pct)
             lines.append("  %-18s %10.4g ohm   (%5.1f %%)%s" % (cat, r, 100.0 * r / self.r_total, extra))
+        if self.tips:
+            lines.append("")
+            lines.extend(self.tips)
         return "\n".join(lines)
 
     def to_csv(self, drive_voltage_v=1.0, drive_current_ma=None):
         v_drop, i_tot_ma, scale = self.drive_scale(drive_voltage_v, drive_current_ma)
         i_a = i_tot_ma * 1e-3
         p_tot_mw = v_drop * i_tot_ma
-        lines = ["Layer,Resistance_ohm,Share_pct,Power_mW,Peak_Sheet_J_mA_per_um,Peak_Vol_J_mA_per_um2,Peak_Via_I_mA_per_cut"]
+        lines = ["Layer,Resistance_ohm,Share_pct,Power_mW,Peak_Sheet_J_mA_per_um,Peak_Vol_J_mA_per_um2,Peak_Via_I_mA_per_cut,EM_Limit,EM_Util_pct,EM_Status"]
         for cat, r in sorted(self.breakdown.items(), key=lambda t: -t[1]):
             p_mw = (i_a * i_a * r) * 1000.0
             k_str, j_str, via_str = "", "", ""
@@ -168,10 +237,13 @@ class ExtractionResult:
                     j_str = "%.6g" % (k_peak / t_um)
             elif cat in self.peak_via_i_1v_ma_cut:
                 via_str = "%.6g" % (self.peak_via_i_1v_ma_cut[cat] * scale)
-            lines.append("%s,%.6g,%.3f,%.6g,%s,%s,%s" % (
-                cat, r, 100.0 * r / self.r_total, p_mw, k_str, j_str, via_str
+            lim, pct, status = self.em_utilization(cat, scale)
+            lim_str = ("%.6g" % lim) if lim is not None else ""
+            pct_str = ("%.2f" % pct) if pct is not None else ""
+            lines.append("%s,%.6g,%.3f,%.6g,%s,%s,%s,%s,%s,%s" % (
+                cat, r, 100.0 * r / self.r_total, p_mw, k_str, j_str, via_str, lim_str, pct_str, status
             ))
-        lines.append("TOTAL,%.6g,100.000,%.6g,,," % (self.r_total, p_tot_mw))
+        lines.append("TOTAL,%.6g,100.000,%.6g,,,,,," % (self.r_total, p_tot_mw))
         return "\n".join(lines)
 
     def to_dict(self, drive_voltage_v=1.0, drive_current_ma=None):
@@ -183,6 +255,11 @@ class ExtractionResult:
             if k in self.layer_thickness_um
         }
         peak_via = {k: v * scale for k, v in self.peak_via_i_1v_ma_cut.items()}
+        em_status = {}
+        for cat in self.breakdown:
+            lim, pct, status = self.em_utilization(cat, scale)
+            if status:
+                em_status[cat] = {"limit": lim, "util_pct": pct, "status": status}
         return {
             "tech": self.tech_name,
             "channel_mode": self.channel_mode,
@@ -190,6 +267,8 @@ class ExtractionResult:
             "term_a_layer": self.term_a_layer,
             "term_b_layer": self.term_b_layer,
             "r_total_ohm": self.r_total,
+            "parasitic_r_ohm": self.parasitic_r(),
+            "channel_layers": list(self.channel_layers),
             "drive_voltage_v": v_drop,
             "drive_current_ma": i_tot_ma,
             "power_total_mw": v_drop * i_tot_ma,
@@ -197,10 +276,12 @@ class ExtractionResult:
             "peak_sheet_j_ma_per_um": peak_sheet,
             "peak_vol_j_ma_per_um2": peak_vol,
             "peak_via_i_ma_per_cut": peak_via,
+            "em_status": em_status,
             "n_nodes": self.n_nodes,
             "n_tris": self.n_tris,
             "elapsed_s": self.elapsed_s,
             "warnings": list(self.warnings),
+            "tips": list(self.tips),
         }
 
 
@@ -1079,6 +1160,45 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
         emit_warn("Warning: energy/current mismatch %.2f%% (I_in=%.4g A, P=%.4g W)."
                   % (100.0 * abs(i_in - p_total) / p_total, i_in, p_total))
 
+    # Build EM limits lookup & channel classification + engineering tips
+    em_limits = {}
+    for cdef in tech.get("conductors", []):
+        if cdef.get("em_limit_ma_per_um"):
+            em_limits[cdef["name"]] = (float(cdef["em_limit_ma_per_um"]), "mA/um")
+    for vdef in tech.get("vias", []):
+        if vdef.get("em_limit_ma_per_cut"):
+            em_limits[vdef["name"]] = (float(vdef["em_limit_ma_per_cut"]), "mA/cut")
+
+    channel_layers = [c for c in breakdown if cond_meta.get(c, {}).get("is_channel", False)]
+
+    tips = []
+    if channel_mode.lower() not in ("off", "none", "false", "0") and term_a_layer == term_b_layer:
+        seed_a = cond_regions[term_a_layer].interacting(term_a)
+        ch_r = sum(breakdown.get(c, 0.0) for c in channel_layers)
+        if seed_a.count() == 1 and not (seed_a & term_b).is_empty() and ch_r < 0.01 * r_total:
+            tips.append(
+                "Tip: Both probes sit on the same %s polygon (metal-only path). "
+                "To measure across a transistor, place Start (A) and End (B) on opposite sides of the cut/gate."
+                % term_a_layer
+            )
+
+    if channel_mode.lower() in ("both", "all", "true", "1"):
+        has_n = any(
+            (cond_meta.get(c, {}).get("channel_type", "").lower() == "nmos" or "nmos" in c.lower())
+            and breakdown.get(c, 0.0) > 0.01 * r_total
+            for c in channel_layers
+        )
+        has_p = any(
+            (cond_meta.get(c, {}).get("channel_type", "").lower() == "pmos" or "pmos" in c.lower())
+            and breakdown.get(c, 0.0) > 0.01 * r_total
+            for c in channel_layers
+        )
+        if has_n and has_p:
+            tips.append(
+                "Tip: Both NMOS and PMOS channels conducted simultaneously. "
+                "Switch Transistor Channels to 'NMOS Only' (pull-down) or 'PMOS Only' (pull-up) to isolate one path."
+            )
+
     t_end = time.perf_counter()
     timing = {
         "total": t_end - t_start,
@@ -1111,6 +1231,9 @@ def extract(layout, top, tech=None, mesh_size=DEFAULT_MESH_SIZE, min_b=DEFAULT_M
         peak_sheet_j_1v_ma_um=peak_sheet_j_1v,
         layer_thickness_um=layer_thickness_um,
         peak_via_i_1v_ma_cut=peak_via_i_1v,
+        channel_layers=channel_layers,
+        em_limits=em_limits,
+        tips=tips,
     )
 
 

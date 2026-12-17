@@ -45,23 +45,23 @@
     { "name": "P+ diff",      "plane": "SI",   "expr": "(DIFF & PSDM) - POLY", "rsh": 197.0,   "mesh_scale": 0.65 },
     { "name": "NMOS channel", "plane": "SI",   "expr": "DIFF & POLY & NSDM",   "rsh": 12000.0, "is_channel": true, "channel_type": "nmos", "mesh_scale": 0.5 },
     { "name": "PMOS channel", "plane": "SI",   "expr": "DIFF & POLY & PSDM",   "rsh": 28000.0, "is_channel": true, "channel_type": "pmos", "mesh_scale": 0.5 },
-    { "name": "Poly",         "plane": "POLY", "expr": "POLY",                 "rsh": 48.2,    "thickness_um": 0.18,  "mesh_scale": 1.0 },
-    { "name": "LI1",          "plane": "LI1",  "expr": "LI1",                  "rsh": 12.8,    "thickness_um": 0.10,  "mesh_scale": 1.0 },
-    { "name": "MET1",         "plane": "M1",   "expr": "MET1",                 "rsh": 0.125,   "thickness_um": 0.36,  "mesh_scale": 1.2 },
-    { "name": "MET2",         "plane": "M2",   "expr": "MET2",                 "rsh": 0.125,   "thickness_um": 0.36,  "mesh_scale": 1.8 },
-    { "name": "MET3",         "plane": "M3",   "expr": "MET3",                 "rsh": 0.047,   "thickness_um": 0.845, "mesh_scale": 2.5 },
-    { "name": "MET4",         "plane": "M4",   "expr": "MET4",                 "rsh": 0.047,   "thickness_um": 0.845, "mesh_scale": 3.0 },
-    { "name": "MET5",         "plane": "M5",   "expr": "MET5",                 "rsh": 0.029,   "thickness_um": 1.26,  "mesh_scale": 4.0 }
+    { "name": "Poly",         "plane": "POLY", "expr": "POLY",                 "rsh": 48.2,    "thickness_um": 0.18,  "em_limit_ma_per_um": 0.2, "mesh_scale": 1.0 },
+    { "name": "LI1",          "plane": "LI1",  "expr": "LI1",                  "rsh": 12.8,    "thickness_um": 0.10,  "em_limit_ma_per_um": 0.4, "mesh_scale": 1.0 },
+    { "name": "MET1",         "plane": "M1",   "expr": "MET1",                 "rsh": 0.125,   "thickness_um": 0.36,  "em_limit_ma_per_um": 0.8, "mesh_scale": 1.2 },
+    { "name": "MET2",         "plane": "M2",   "expr": "MET2",                 "rsh": 0.125,   "thickness_um": 0.36,  "em_limit_ma_per_um": 0.8, "mesh_scale": 1.8 },
+    { "name": "MET3",         "plane": "M3",   "expr": "MET3",                 "rsh": 0.047,   "thickness_um": 0.845, "em_limit_ma_per_um": 1.6, "mesh_scale": 2.5 },
+    { "name": "MET4",         "plane": "M4",   "expr": "MET4",                 "rsh": 0.047,   "thickness_um": 0.845, "em_limit_ma_per_um": 1.6, "mesh_scale": 3.0 },
+    { "name": "MET5",         "plane": "M5",   "expr": "MET5",                 "rsh": 0.029,   "thickness_um": 1.26,  "em_limit_ma_per_um": 3.2, "mesh_scale": 4.0 }
   ],
   "vias": [
-    { "name": "LICON (N+)",   "layer": "LICON", "bottom": ["N+ diff"], "top": ["LI1"],  "r_via": 185.0, "nominal_area": 0.0289 },
-    { "name": "LICON (P+)",   "layer": "LICON", "bottom": ["P+ diff"], "top": ["LI1"],  "r_via": 585.0, "nominal_area": 0.0289 },
-    { "name": "LICON (Poly)", "layer": "LICON", "bottom": ["Poly"],    "top": ["LI1"],  "r_via": 152.0, "nominal_area": 0.0289 },
-    { "name": "MCON",         "layer": "MCON",  "bottom": ["LI1"],     "top": ["MET1"], "r_via": 9.3,   "nominal_area": 0.0289 },
-    { "name": "VIA",          "layer": "VIA",   "bottom": ["MET1"],    "top": ["MET2"], "r_via": 4.5,   "nominal_area": 0.0225 },
-    { "name": "VIA2",         "layer": "VIA2",  "bottom": ["MET2"],    "top": ["MET3"], "r_via": 3.4,   "nominal_area": 0.0400 },
-    { "name": "VIA3",         "layer": "VIA3",  "bottom": ["MET3"],    "top": ["MET4"], "r_via": 3.4,   "nominal_area": 0.0400 },
-    { "name": "VIA4",         "layer": "VIA4",  "bottom": ["MET4"],    "top": ["MET5"], "r_via": 0.38,  "nominal_area": 0.6400 }
+    { "name": "LICON (N+)",   "layer": "LICON", "bottom": ["N+ diff"], "top": ["LI1"],  "r_via": 185.0, "nominal_area": 0.0289, "em_limit_ma_per_cut": 0.10 },
+    { "name": "LICON (P+)",   "layer": "LICON", "bottom": ["P+ diff"], "top": ["LI1"],  "r_via": 585.0, "nominal_area": 0.0289, "em_limit_ma_per_cut": 0.10 },
+    { "name": "LICON (Poly)", "layer": "LICON", "bottom": ["Poly"],    "top": ["LI1"],  "r_via": 152.0, "nominal_area": 0.0289, "em_limit_ma_per_cut": 0.10 },
+    { "name": "MCON",         "layer": "MCON",  "bottom": ["LI1"],     "top": ["MET1"], "r_via": 9.3,   "nominal_area": 0.0289, "em_limit_ma_per_cut": 0.15 },
+    { "name": "VIA",          "layer": "VIA",   "bottom": ["MET1"],    "top": ["MET2"], "r_via": 4.5,   "nominal_area": 0.0225, "em_limit_ma_per_cut": 0.20 },
+    { "name": "VIA2",         "layer": "VIA2",  "bottom": ["MET2"],    "top": ["MET3"], "r_via": 3.4,   "nominal_area": 0.0400, "em_limit_ma_per_cut": 0.30 },
+    { "name": "VIA3",         "layer": "VIA3",  "bottom": ["MET3"],    "top": ["MET4"], "r_via": 3.4,   "nominal_area": 0.0400, "em_limit_ma_per_cut": 0.30 },
+    { "name": "VIA4",         "layer": "VIA4",  "bottom": ["MET4"],    "top": ["MET5"], "r_via": 0.38,  "nominal_area": 0.6400, "em_limit_ma_per_cut": 1.00 }
   ],
   "terminal_priority": [
     "MET5", "MET4", "MET3", "MET2", "MET1", "LI1", "Poly", "N+ diff", "P+ diff"
