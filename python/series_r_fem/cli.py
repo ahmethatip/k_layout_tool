@@ -25,6 +25,13 @@ from .klayout_io import (
 )
 from .rdb_export import build_hotspot_rdb
 from .solver import DEFAULT_MESH_SIZE, DEFAULT_TECH, extract
+from .spice_export import SpicePort, extract_spice
+
+
+def _as_bool(v):
+    if isinstance(v, bool):
+        return v
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
 
 
 def run_cli(argv=None, klayout_globals=None):
@@ -44,6 +51,10 @@ def run_cli(argv=None, klayout_globals=None):
     out_json = kg.get("json_out")
     out_csv = kg.get("csv_out")
     out_rdb = kg.get("rdb_out")
+    out_spice = kg.get("spice_out")
+    spice_mosfets = _as_bool(kg.get("spice_mosfets", False))
+    spice_ports_mode = str(kg.get("spice_ports", "pins"))
+    spice_prune = float(kg.get("spice_prune", 1e-6))
 
     args = list(sys.argv[1:] if argv is None else argv)
     i = 0
@@ -79,6 +90,14 @@ def run_cli(argv=None, klayout_globals=None):
             out_csv = args[i + 1]; i += 2
         elif a == "--rdb" and i + 1 < len(args):
             out_rdb = args[i + 1]; i += 2
+        elif a == "--spice" and i + 1 < len(args):
+            out_spice = args[i + 1]; i += 2
+        elif a == "--spice-mosfets":
+            spice_mosfets = True; i += 1
+        elif a == "--spice-ports" and i + 1 < len(args):
+            spice_ports_mode = args[i + 1]; i += 2
+        elif a == "--spice-prune" and i + 1 < len(args):
+            spice_prune = float(args[i + 1]); i += 2
         elif not a.startswith("-") and gds_path is None:
             gds_path = a; i += 1
         else:
@@ -101,7 +120,11 @@ def run_cli(argv=None, klayout_globals=None):
             "  --cell <NAME>             Cell name (default: top cell)\n"
             "  --json <out.json>         Write JSON report\n"
             "  --csv <out.csv>           Write CSV report\n"
-            "  --rdb <out.lyrdb>         Write KLayout Marker Database hotspot report"
+            "  --rdb <out.lyrdb>         Write KLayout Marker Database hotspot report\n"
+            "  --spice <out.spice>       Write Kron-reduced SPICE .subckt netlist\n"
+            "  --spice-mosfets           Include auto-extracted NMOS/PMOS fingers (Option B)\n"
+            "  --spice-ports <mode>      pins | probes (default: pins)\n"
+            "  --spice-prune <tol>       Conductance prune ratio vs port G (default: 1e-6)"
         )
         return 1
 
@@ -119,6 +142,7 @@ def run_cli(argv=None, klayout_globals=None):
 
     term_a_reg = None
     term_b_reg = None
+    spice_port_names = ("PORT_A", "PORT_B")
     if pin_a_name or pin_b_name:
         if not (pin_a_name and pin_b_name):
             raise RuntimeError("Specify both --pin-a and --pin-b when probing by pin labels.")
@@ -132,31 +156,61 @@ def run_cli(argv=None, klayout_globals=None):
         term_b_reg = make_point_probe_region(pb.x_um, pb.y_um, probe_um, layout.dbu)
         attach_a = attach_a or pa.conductor
         attach_b = attach_b or pb.conductor
+        spice_port_names = (pa.text, pb.text)
 
-    res = extract(
-        layout, top,
-        tech=tech,
-        mesh_size=mesh_sz,
-        channel_mode=chan_mode,
-        term_a_region=term_a_reg,
-        term_b_region=term_b_reg,
-        attach_a=attach_a,
-        attach_b=attach_b,
-        log=print,
-    )
-    if drive_i_ma is None and drive_v is None:
-        drive_v = 1.0
-    drv_kwargs = {"drive_voltage_v": None if drive_i_ma is not None else drive_v, "drive_current_ma": drive_i_ma}
+    need_2port = (not out_spice) or bool(out_json or out_csv or out_rdb or pin_a_name or pin_b_name)
+    if need_2port:
+        res = extract(
+            layout, top,
+            tech=tech,
+            mesh_size=mesh_sz,
+            channel_mode=chan_mode,
+            term_a_region=term_a_reg,
+            term_b_region=term_b_reg,
+            attach_a=attach_a,
+            attach_b=attach_b,
+            log=print,
+        )
+        if drive_i_ma is None and drive_v is None:
+            drive_v = 1.0
+        drv_kwargs = {"drive_voltage_v": None if drive_i_ma is not None else drive_v, "drive_current_ma": drive_i_ma}
 
-    print(res.format_report(**drv_kwargs))
+        print(res.format_report(**drv_kwargs))
 
-    if out_json:
-        with open(out_json, "w", encoding="utf-8") as f:
-            json.dump(res.to_dict(**drv_kwargs), f, indent=2)
-    if out_csv:
-        with open(out_csv, "w", encoding="utf-8") as f:
-            f.write(res.to_csv(**drv_kwargs) + "\n")
-    if out_rdb:
-        rdb, _ = build_hotspot_rdb(res, top.name, **drv_kwargs)
-        rdb.save(out_rdb)
+        if out_json:
+            with open(out_json, "w", encoding="utf-8") as f:
+                json.dump(res.to_dict(**drv_kwargs), f, indent=2)
+        if out_csv:
+            with open(out_csv, "w", encoding="utf-8") as f:
+                f.write(res.to_csv(**drv_kwargs) + "\n")
+        if out_rdb:
+            rdb, _ = build_hotspot_rdb(res, top.name, **drv_kwargs)
+            rdb.save(out_rdb)
+
+    if out_spice:
+        sp_ports = None
+        if spice_ports_mode == "probes":
+            if term_a_reg is None or term_b_reg is None:
+                from .solver import get_region
+                tcfg = tech.get("terminals", {})
+                term_a_reg = get_region(layout, top, tcfg.get("term_a", [1000, 0]), merged=True)
+                term_b_reg = get_region(layout, top, tcfg.get("term_b", [1001, 0]), merged=True)
+            sp_ports = [
+                SpicePort(spice_port_names[0], term_a_reg, attach_a),
+                SpicePort(spice_port_names[1], term_b_reg, attach_b),
+            ]
+        sp_res = extract_spice(
+            layout, top,
+            tech=tech,
+            ports=sp_ports,
+            mesh_size=mesh_sz,
+            include_mosfets=spice_mosfets,
+            prune_tol=spice_prune,
+            probe_um=probe_um,
+            log=print,
+        )
+        with open(out_spice, "w", encoding="utf-8") as f:
+            f.write(sp_res.netlist_text)
+        print("Wrote SPICE netlist to %s (%d ports, %d R, %d MOSFETs)"
+              % (out_spice, len(sp_res.ports), len(sp_res.resistors), len(sp_res.mosfets)))
     return 0

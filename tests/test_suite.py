@@ -35,7 +35,9 @@ from series_r_fem.klayout_io import (
     make_point_probe_region,
 )
 from series_r_fem.gui import render_hotspot_png
+from series_r_fem.canvas_overlay import render_canvas_overlay_png
 from series_r_fem.rdb_export import build_hotspot_rdb, extract_hotspots
+from series_r_fem.spice_export import SpicePort, extract_spice
 from series_r_fem.cli import run_cli
 
 
@@ -344,6 +346,115 @@ def run_all_tests():
         f"PASS Test 10 (RDB Hotspot Overlay & CLI --rdb): items={counts['total_items']} "
         f"(FAIL={counts['em_fails']}, Metal={counts['metal_hotspots']}, Via={counts['via_hotspots']})"
     )
+
+    # 11. SPICE Export Option A: Passive 2-Port Bar & 3-Port T-Junction Kron-Reduction Exactness
+    import numpy as np
+
+    # 11a. 2-port Metal1 bar (10 um x 1 um, Rsh=0.090 -> 0.900 ohm)
+    ly_s2, top_s2 = new_layout()
+    m1_s2 = lay(ly_s2, 34)
+    top_s2.shapes(m1_s2).insert(pya.Box(um(-0.2), um(0.0), um(10.2), um(1.0)))
+    sp2 = extract_spice(
+        ly_s2, top_s2, tech=DEFAULT_TECH, mesh_size=0.25, include_mosfets=False,
+        ports=[
+            SpicePort("IN", pya.Region(pya.Box(um(-0.2), um(0.0), um(0.0), um(1.0))), "Metal1"),
+            SpicePort("OUT", pya.Region(pya.Box(um(10.0), um(0.0), um(10.2), um(1.0))), "Metal1"),
+        ],
+    )
+    assert len(sp2.resistors) == 1, f"Expected 1 resistor, got {sp2.resistors}"
+    r2_sp = sp2.resistors[0][3]
+    assert abs(r2_sp - 0.90) / 0.90 < 0.005, f"2-port SPICE bar got {r2_sp} ohm"
+
+    # 11b. 3-port Metal1 T-junction (P1 left stem, P2 top branch, P3 bottom branch)
+    ly_t, top_t = new_layout()
+    m1_t, m1t_lbl = lay(ly_t, 34), lay(ly_t, 34, 10)
+    top_t.shapes(m1_t).insert(pya.Box(um(0.0), um(0.0), um(5.0), um(1.0)))     # horizontal stem
+    top_t.shapes(m1_t).insert(pya.Box(um(4.0), um(-3.0), um(5.0), um(4.0)))    # vertical branches
+    top_t.shapes(m1t_lbl).insert(pya.Text("P1", pya.Trans(um(0.20), um(0.50))))
+    top_t.shapes(m1t_lbl).insert(pya.Text("P2", pya.Trans(um(4.50), um(3.80))))
+    top_t.shapes(m1t_lbl).insert(pya.Text("P3", pya.Trans(um(4.50), um(-2.80))))
+
+    sp3 = extract_spice(ly_t, top_t, tech=DEFAULT_TECH, mesh_size=0.20, include_mosfets=False, probe_um=0.30)
+    assert set(sp3.ports) == {"P1", "P2", "P3"}, f"Unexpected ports: {sp3.ports}"
+    assert len(sp3.resistors) == 3, f"Expected delta of 3 resistors, got {sp3.resistors}"
+
+    # Reconstruct 3x3 nodal admittance from exported SPICE resistors and verify R(P1->P2) and R(P1->P3)
+    pidx = {name: k for k, name in enumerate(sp3.ports)}
+    G_sp = np.zeros((3, 3), dtype=np.float64)
+    for _, n1, n2, rval in sp3.resistors:
+        g = 1.0 / rval
+        a, b = pidx[n1], pidx[n2]
+        G_sp[a, a] += g
+        G_sp[b, b] += g
+        G_sp[a, b] -= g
+        G_sp[b, a] -= g
+
+    def sp_two_port_r(pa_nm, pb_nm):
+        ia, ib = pidx[pa_nm], pidx[pb_nm]
+        free_k = [k for k in range(3) if k not in (ia, ib)][0]
+        v_free = -G_sp[free_k, ia] / G_sp[free_k, free_k]
+        i_in = G_sp[ia, ia] * 1.0 + G_sp[ia, free_k] * v_free
+        return 1.0 / i_in
+
+    pins_t = {p.text: p for p in extract_pin_labels(ly_t, top_t, DEFAULT_TECH)}
+    for target_pin in ("P2", "P3"):
+        r_direct = extract(
+            ly_t, top_t, tech=DEFAULT_TECH, mesh_size=0.20, channel_mode="off",
+            term_a_region=make_point_probe_region(pins_t["P1"].x_um, pins_t["P1"].y_um, 0.30, ly_t.dbu),
+            term_b_region=make_point_probe_region(pins_t[target_pin].x_um, pins_t[target_pin].y_um, 0.30, ly_t.dbu),
+            attach_a="Metal1", attach_b="Metal1",
+        ).r_total
+        r_kron = sp_two_port_r("P1", target_pin)
+        assert abs(r_kron - r_direct) / r_direct < 0.01, f"T-junction P1->{target_pin}: direct={r_direct:.5f}, kron={r_kron:.5f}"
+
+    report.append(
+        f"PASS Test 11 (SPICE Option A Kron exactness): 2-port={r2_sp:.4f} ohm, "
+        f"3-port T={sp_two_port_r('P1', 'P2'):.4f} ohm"
+    )
+
+    # 12. SPICE Export Option B: Full CMOS Inverter (4 MOSFET fingers + R network) & CLI --spice
+    sp_inv = extract_spice(ly_i, top_i, tech=DEFAULT_TECH, mesh_size=0.20, include_mosfets=True, probe_um=0.30)
+    assert set(["VDD", "VSS", "OUT", "IN"]).issubset(set(sp_inv.ports)), f"Missing inverter ports: {sp_inv.ports}"
+    nmos_fets = [m for m in sp_inv.mosfets if m.dev_type == "nmos"]
+    pmos_fets = [m for m in sp_inv.mosfets if m.dev_type == "pmos"]
+    assert len(nmos_fets) == 2 and len(pmos_fets) == 2, f"Expected 2 NMOS + 2 PMOS fingers, got {len(nmos_fets)}+{len(pmos_fets)}"
+    for m in nmos_fets:
+        assert abs(m.w_um - 0.60) < 0.02 and abs(m.l_um - 0.28) < 0.01, f"NMOS W/L mismatch: {m}"
+        assert m.model == "nfet_03v3" and m.b_node == "VSS"
+    for m in pmos_fets:
+        assert abs(m.w_um - 1.00) < 0.02 and abs(m.l_um - 0.28) < 0.01, f"PMOS W/L mismatch: {m}"
+        assert m.model == "pfet_03v3" and m.b_node == "VDD"
+    assert len(sp_inv.resistors) >= 8, f"Expected parasitic resistors to D/G/S nodes, got {len(sp_inv.resistors)}"
+    assert "nrs=0 nrd=0" in sp_inv.netlist_text
+
+    with tempfile.TemporaryDirectory() as td:
+        gds_sp = os.path.join(td, "inv_sp.gds")
+        out_sp = os.path.join(td, "inv_extracted.spice")
+        ly_i.write(gds_sp)
+        rc = run_cli([gds_sp, "--spice", out_sp, "--spice-mosfets", "--spice-ports", "pins"])
+        assert rc == 0 and os.path.isfile(out_sp)
+        with open(out_sp, "r", encoding="utf-8") as f:
+            sp_txt = f.read()
+        for tok in (".subckt TOP", "R_1", "M_n1", "M_p1", "nrs=0 nrd=0", ".ends TOP"):
+            assert tok in sp_txt, f"Missing token {tok!r} in CLI SPICE output"
+
+    report.append(
+        f"PASS Test 12 (SPICE Option B Inverter + CLI --spice): "
+        f"{len(sp_inv.resistors)} R, {len(sp_inv.mosfets)} MOSFETs"
+    )
+
+    # 13. Direct On-Canvas Overlay PNG rendering (transparent RGBA, exact GDS micron bounds)
+    with tempfile.TemporaryDirectory() as td:
+        for metric_name in ("sheet_j", "voltage", "power"):
+            ov_png = os.path.join(td, f"overlay_{metric_name}.png")
+            xmin, ymin, xmax, ymax = render_canvas_overlay_png(
+                res_b, "Metal2", ov_png, metric=metric_name, drive_current_ma=2.0, show_arrows=True
+            )
+            assert os.path.isfile(ov_png) and os.path.getsize(ov_png) > 2000
+            assert abs(xmin - 0.0) < 1e-3 and abs(xmax - 10.0) < 1e-3, (xmin, xmax)
+            assert abs(ymin - 0.0) < 1e-3 and abs(ymax - 2.0) < 1e-3, (ymin, ymax)
+
+    report.append("PASS Test 13 (Direct Canvas Overlay RGBA PNG & exact micron bounds)")
 
     return report
 

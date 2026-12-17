@@ -93,6 +93,13 @@ DEFAULT_TECH = {
         "Poly2", "Poly2 (unsal)", "N+ diffusion", "P+ diffusion",
         "N+ diff (unsal)", "P+ diff (unsal)",
     ],
+    "spice": {
+        "nmos_model": "nfet_03v3",
+        "pmos_model": "pfet_03v3",
+        "nmos_bulk": "VSS",
+        "pmos_bulk": "VDD",
+        "nrs_nrd_zero": True,
+    },
 }
 
 

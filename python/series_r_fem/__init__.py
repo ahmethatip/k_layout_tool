@@ -10,14 +10,24 @@ from .solver import (
     extract,
     format_report,
 )
+from .spice_export import (
+    ExtractedMosfet,
+    SpiceExtractionResult,
+    SpicePort,
+    extract_spice,
+)
 
 __version__ = "1.0.0"
 
 __all__ = [
     "DEFAULT_TECH",
     "ExtractionResult",
+    "ExtractedMosfet",
     "LayerMesh",
+    "SpiceExtractionResult",
+    "SpicePort",
     "extract",
+    "extract_spice",
     "format_report",
     "__version__",
 ]

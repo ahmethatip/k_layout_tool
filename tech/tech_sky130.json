@@ -65,5 +65,12 @@
   ],
   "terminal_priority": [
     "MET5", "MET4", "MET3", "MET2", "MET1", "LI1", "Poly", "N+ diff", "P+ diff"
-  ]
+  ],
+  "spice": {
+    "nmos_model": "sky130_fd_pr__nfet_01v8",
+    "pmos_model": "sky130_fd_pr__pfet_01v8",
+    "nmos_bulk": "VSS",
+    "pmos_bulk": "VDD",
+    "nrs_nrd_zero": true
+  }
 }
